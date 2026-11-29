@@ -5,6 +5,8 @@
 
 export const PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 7349;
+/** 局域网连接 (off by default): Cellar Links of taverns on other machines connect here, with the connection key. */
+export const DEFAULT_LAN_PORT = 7350;
 export const LINK_PATH = '/link';
 export const HELLO_TIMEOUT_MS = 5000;
 export const REQUEST_TIMEOUT_MS = 30000;

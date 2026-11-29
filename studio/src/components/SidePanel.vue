@@ -67,7 +67,7 @@ function subRows(it) {
 }
 const hostMark = (/** @type {string} */ id) => { const t = app.target(id); return t.host ? HOST[t.host].mark : '?'; };
 const sourceLabel = (/** @type {any} */ t) => app.targetName(t.id) + (t.live ? '' : ' (离线)');
-// ---- 工作区「+」menu: take from the library, or make a new item in Cellar (POST /api/create) ----
+// ---- 工作区「+」「导入或新建」menu: take from the library, import tavern files or Cellar folders, or make a new item in Cellar (POST /api/create) ----
 const NEW_LABEL = /** @type {Record<string, string>} */ ({ character: '新建角色卡', lorebook: '新建世界书', regex: '新建正则脚本', preset: '新建预设' });
 const KIND_TITLE = /** @type {Record<string, string>} */ ({ character: '角色', lorebook: '世界书', regex: '正则', preset: '预设' });
 /** @type {import('vue').Ref<{kinds: string[], folder: string, x: number, y: number} | null>} */
@@ -144,6 +144,11 @@ async function pickNew(/** @type {string} */ kind) {
 function openImport() {
   closeMenu();
   ui.importAsk = true;
+}
+function openImportFiles() {
+  const folder = menu.value?.folder ?? '';
+  closeMenu();
+  ui.pickImportFiles(folder);
 }
 async function createNamed() {
   const name = newName.value.trim();
@@ -234,11 +239,11 @@ function jump(/** @type {string} */ id) {
 
     <!-- 工作区 tree -->
     <template v-else>
-      <div class="panel-head">工作区<span class="spacer" /><button class="icon-btn ws-add" type="button" title="取出或新建" @click="openMenu($event, ['character', 'lorebook', 'regex', 'preset'])"><Icon name="plus" size="sm" /></button></div>
+      <div class="panel-head">工作区<span class="spacer" /><button class="icon-btn ws-add" type="button" title="导入或新建" @click="openMenu($event, ['character', 'lorebook', 'regex', 'preset'])"><Icon name="plus" size="sm" /></button></div>
       <div class="panel-body">
-        <div v-for="g in groups" :key="g.key" class="tree-group" :class="{ collapsed: ui.collapsed[g.key] }">
+        <div v-for="g in groups" :key="g.key" class="tree-group" :class="{ collapsed: ui.collapsed[g.key], 'drop-on': g.project && ui.dropHover?.project === g.project }" :data-project="g.project || null">
           <div class="tg-head" @click="ui.toggleGroup(g.key)">
-            <Icon :name="ui.collapsed[g.key] ? 'chevRight' : 'chevDown'" size="sm" /><Icon :name="g.project && !ui.collapsed[g.key] ? 'folderOpen' : g.icon" size="sm" /><span class="tg-title" :title="g.project ? '项目文件夹 ' + g.project + '/' : ''">{{ g.title }}</span><span class="count">{{ g.items.length }}</span><button class="tg-add icon-btn ws-add" type="button" :title="'取出或新建' + (g.project ? '到项目 ' + g.project : g.title)" @click.stop="openMenu($event, g.project ? PROJECT_KINDS : [g.key], g.project)"><Icon name="plus" size="sm" /></button>
+            <Icon :name="ui.collapsed[g.key] ? 'chevRight' : 'chevDown'" size="sm" /><Icon :name="g.project && !ui.collapsed[g.key] ? 'folderOpen' : g.icon" size="sm" /><span class="tg-title" :title="g.project ? '项目文件夹 ' + g.project + '/' : ''">{{ g.title }}</span><span class="count">{{ g.items.length }}</span><button class="tg-add icon-btn ws-add" type="button" :title="'导入或新建' + (g.project ? '到项目 ' + g.project : g.title)" @click.stop="openMenu($event, g.project ? PROJECT_KINDS : [g.key], g.project)"><Icon name="plus" size="sm" /></button>
           </div>
           <template v-if="!ui.collapsed[g.key]">
             <template v-for="it in g.items" :key="it.path">
@@ -288,6 +293,7 @@ function jump(/** @type {string} */ id) {
             <div class="ws-sep" />
             <button v-for="k in menu.kinds" :key="'new-' + k" class="ws-mi" role="menuitem" type="button" :disabled="menuBusy" @click="pickNew(k)"><Icon name="plus" size="sm" />{{ NEW_LABEL[k] }}</button>
             <div class="ws-sep" />
+            <button class="ws-mi" role="menuitem" type="button" title="选择酒馆的角色卡（PNG / JSON）、世界书、预设或正则文件；也可以直接把文件拖进窗口" @click="openImportFiles"><Icon name="file" size="sm" />导入文件…</button>
             <button class="ws-mi" role="menuitem" type="button" title="把磁盘上 Cellar 格式的资料项文件夹复制进工作区" @click="openImport"><Icon name="folderOpen" size="sm" />导入文件夹…</button>
           </template>
           <form v-else class="ws-name" @submit.prevent="createNamed">

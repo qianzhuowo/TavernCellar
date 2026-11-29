@@ -5,19 +5,20 @@
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { cp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-    CLOSE, ERR, HELLO_TIMEOUT_MS, LINK_PATH, MSG, PROTOCOL_VERSION, ProtocolError, REQUEST_TIMEOUT_MS, TAVERN_HOSTS,
+    CLOSE, DEFAULT_LAN_PORT, ERR, HELLO_TIMEOUT_MS, LINK_PATH, MSG, PROTOCOL_VERSION, ProtocolError, REQUEST_TIMEOUT_MS, TAVERN_HOSTS,
     errorResponse, isAllowedOrigin, isLoopbackHost, okResponse, parseMessage, request,
 } from '../../shared/protocol.js';
 import { TargetRegistry } from './targets.js';
 import { SyncEngine } from './sync.js';
 import { watchWorkspace } from './watch.js';
 import { detectTaverns } from './detect.js';
-import { defaultWorkspaceDir, saveConfig } from './config.js';
+import { defaultWorkspaceDir, newLanKey, saveConfig } from './config.js';
 import { Workspace } from './workspace/workspace.js';
 import { OFFLINE_SYNC_MODES, detectTtDataRoot, offlineSyncMode, resolveLocations } from './taverns/locations.js';
 import { OfflineLink } from './taverns/offline.js';
@@ -123,6 +124,8 @@ async function folderStats(dir) {
 const SESSION_COOKIE = 'cellar_session';
 export const EVENTS_PATH = '/studio/events';
 export const AVATAR_PATH = '/api/assets/avatar';
+/** GET ?path= : the avatar kept with a card that is in no tavern yet (workspace PENDING_AVATAR). */
+export const PENDING_AVATAR_PATH = '/api/assets/pending-avatar';
 
 function readCookie(req, name) {
     for (const part of String(req.headers.cookie ?? '').split(';')) {
@@ -432,6 +435,99 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
         return { taverns: next };
     }
 
+    // ---- 局域网连接 (config.lan, off by default) ----
+    // A second port on all interfaces that only accepts Cellar Link WebSockets showing the connection key
+    // (?key=). Studio and the control API stay on 127.0.0.1; local Links keep the Origin/Host admission.
+    if (!config.lan) config.lan = { enabled: false, port: DEFAULT_LAN_PORT, key: newLanKey() };
+    const lan = { server: null, error: '' };
+    const lanLinks = () => [...wss.clients].filter(ws => ws.cellarLan);
+    const closeLanLinks = reason => { for (const ws of lanLinks()) ws.cellarLink?.close(CLOSE.UNAUTHORIZED, reason); };
+    const lanAddresses = () => Object.values(networkInterfaces()).flat()
+        .filter(a => a && (a.family === 'IPv4' || a.family === 4) && !a.internal).map(a => a.address);
+
+    function lanStatus() {
+        const lanPort = lan.server ? lan.server.address().port : config.lan.port;
+        const addresses = lanAddresses();
+        return {
+            enabled: config.lan.enabled,
+            listening: Boolean(lan.server),
+            port: lanPort,
+            error: lan.error,
+            key: config.lan.key,
+            addresses,
+            urls: addresses.map(a => `ws://${a}:${lanPort}${LINK_PATH}?key=${config.lan.key}`),
+            connected: lanLinks().filter(ws => ws.cellarLink?.target).length,
+        };
+    }
+
+    async function startLan() {
+        lan.error = '';
+        const lanServer = createServer((req, res) => {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            res.end('TavernCellar: this port only accepts Cellar Link connections from taverns on the local network.\n');
+        });
+        lanServer.on('upgrade', (req, socket, head) => {
+            const url = new URL(req.url, 'http://lan');
+            const origin = req.headers.origin;
+            if (url.pathname !== LINK_PATH || !origin || !tokenMatches(config.lan.key, url.searchParams.get('key') ?? '')) {
+                log(`rejected LAN upgrade from ${req.socket.remoteAddress ?? '-'}: path=${url.pathname} origin=${origin ?? '-'}${url.searchParams.has('key') ? ' (wrong key)' : ' (no key)'}`);
+                socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+                socket.destroy();
+                return;
+            }
+            acceptLink(req, socket, head, origin, req.socket.remoteAddress ?? 'lan');
+        });
+        try {
+            await new Promise((resolve, reject) => {
+                lanServer.once('error', reject);
+                lanServer.listen(config.lan.port, '0.0.0.0', () => { lanServer.off('error', reject); resolve(); });
+            });
+        } catch (error) {
+            lan.error = error.code === 'EADDRINUSE' ? `端口 ${config.lan.port} 已被占用` : error.message;
+            log(`LAN connections unavailable: ${lan.error}`);
+            return;
+        }
+        lanServer.on('error', error => log(`LAN server error: ${error.message}`));
+        lan.server = lanServer;
+        log(`LAN connections on 0.0.0.0:${lanServer.address().port} (${lanAddresses().join(', ') || 'no network address'})`);
+    }
+
+    async function stopLan() {
+        lan.error = '';
+        const lanServer = lan.server;
+        if (!lanServer) return;
+        lan.server = null;
+        for (const ws of lanLinks()) ws.terminate();
+        const closed = new Promise(resolve => lanServer.close(() => resolve()));
+        lanServer.closeAllConnections();
+        await closed;
+        log('LAN connections off');
+    }
+
+    /** body: { enabled?: boolean, port?: number, newKey?: true } — takes effect at once. */
+    async function setLan(body = {}) {
+        const next = { ...config.lan };
+        if (body.enabled !== undefined) {
+            if (typeof body.enabled !== 'boolean') throw new ProtocolError(ERR.BAD_REQUEST, 'enabled must be true or false');
+            next.enabled = body.enabled;
+        }
+        if (body.port !== undefined) {
+            if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535) throw new ProtocolError(ERR.BAD_REQUEST, '端口应为 1024–65535 的整数');
+            if (body.port === port) throw new ProtocolError(ERR.BAD_REQUEST, `端口 ${port} 是本机连接用的，请换一个`);
+            next.port = body.port;
+        }
+        if (body.newKey === true) next.key = newLanKey();
+        const restart = next.enabled !== config.lan.enabled || next.port !== config.lan.port || !lan.server;
+        const keyChanged = next.key !== config.lan.key;
+        config.lan = next;
+        await persistConfig(config);
+        if (keyChanged) closeLanLinks('connection key changed');
+        if (restart || !next.enabled) await stopLan();
+        if (next.enabled && !lan.server) await startLan();
+        if (keyChanged) log('LAN connection key changed');
+        return lanStatus();
+    }
+
     function settings() {
         return { port, workspace: workspace.root, defaultWorkspace: defaultWorkspaceDir(), ui: { ...UI_DEFAULTS, ...config.ui } };
     }
@@ -582,6 +678,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             }
         },
         'POST /api/import': b => engine.importItems(b),
+        'POST /api/import/files': b => engine.importFiles(b),
         'POST /api/publish': b => engine.publish(b.path, b),
         'POST /api/layout': b => engine.setLayout(b.path, b),
         'POST /api/history': b => engine.history(b),
@@ -602,6 +699,8 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
         'POST /api/push': b => engine.pushVersion(b),
         'POST /api/follow': b => engine.follow(b.path, b),
         'POST /api/preview': b => previewPrompt({ targets, workspace: () => engine.ws }, b),
+        'GET /api/lan': () => lanStatus(),
+        'POST /api/lan': b => setLan(b),
     };
 
     const server = createServer(async (req, res) => {
@@ -627,6 +726,14 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
                 await sendAvatar(req, res);
                 return;
             }
+            if (req.method === 'GET' && path === PENDING_AVATAR_PATH) {
+                const item = engine.requireItem(new URL(req.url, 'http://127.0.0.1').searchParams.get('path') ?? '');
+                const body = await engine.ws.readPendingAvatar(item.path);
+                if (!body) throw new ProtocolError(ERR.NOT_FOUND, `${item.path} 没有待用头像`);
+                res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': body.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+                res.end(body);
+                return;
+            }
             const handler = routes[`${req.method} ${path}`];
             if (!handler) throw new ProtocolError(ERR.NOT_FOUND, `No route ${req.method} ${path}`);
             const body = req.method === 'POST' || req.method === 'PUT' ? await readJsonBody(req) : {};
@@ -648,7 +755,13 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             socket.destroy();
             return;
         }
+        acceptLink(req, socket, head, origin, '');
+    });
+
+    /** Takes an admitted Cellar Link WebSocket; `remote` is the address of a tavern that came in through 局域网连接 ('' = this machine). */
+    function acceptLink(req, socket, head, origin, remote) {
         wss.handleUpgrade(req, socket, head, ws => {
+            if (remote) ws.cellarLan = true;
             ws.cellarLink = new LinkConnection(ws, {
                 origin,
                 isHostEnabled: host => config.taverns[host] === true,
@@ -662,9 +775,11 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
                     link.target.rename = Number.isInteger(capabilities.rename) && capabilities.rename > 0 ? capabilities.rename : 0;
                     // Version of item.avatar (0: older plugin, cannot change avatars in this tavern).
                     link.target.avatar = Number.isInteger(capabilities.avatar) && capabilities.avatar > 0 ? capabilities.avatar : 0;
+                    // A tavern on another machine (局域网连接): only reachable while connected, never through its files.
+                    if (remote) link.target.remote = remote;
                     const previous = targets.add(link.target, link);
                     if (previous) previous.link.close(CLOSE.REPLACED, 'replaced by a newer connection');
-                    log(`tavern connected: ${link.target.label} [${link.target.host} ${link.target.hostVersion}] id=${link.target.id} origin=${origin}`);
+                    log(`tavern connected: ${link.target.label} [${link.target.host} ${link.target.hostVersion}] id=${link.target.id} origin=${origin}${remote ? ` from ${remote}` : ''}`);
                     emit('target', { connected: true, target: link.target });
                     await engine.onTargetConnected(link.target, capabilities, link);
                 },
@@ -683,13 +798,14 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
                 },
             });
         });
-    });
+    }
 
     await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(config.port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
     });
     port = server.address().port;
+    if (config.lan.enabled) await startLan();
     await refreshOffline();
     const startWatching = () => (watch ? watchWorkspace(workspace, path => engine.onFilesChanged(path).finally(() => { engine.scheduleSnapshot(); emit('status', { reason: 'files', path }); }), log) : () => {});
     stopWatching = startWatching();
@@ -708,6 +824,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             for (const res of eventClients) res.end();
             eventClients.clear();
             for (const client of wss.clients) client.terminate();
+            await stopLan();
             const closed = new Promise(resolve => server.close(() => resolve()));
             server.closeAllConnections(); // keep-alive sockets from the Studio window would otherwise hold close() open
             await closed;

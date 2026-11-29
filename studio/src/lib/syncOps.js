@@ -215,7 +215,8 @@ export async function renameItem(app, ui, path, name, withWorld) {
  * @returns {string}
  */
 export function avatarBlocked(app, it) {
-  if (!it || !it.bindings.length) return '头像存在酒馆里：先发布到酒馆再换头像';
+  if (!it) return '这一项不在工作区里';
+  if (!it.bindings.length) return ''; // in no tavern yet: kept with the card, set when it is published
   for (const b of it.bindings) {
     const t = app.target(b.target);
     const name = app.targetName(b.target);
@@ -235,7 +236,7 @@ export async function setAvatar(app, ui, it, image) {
   try {
     const r = /** @type {any} */ (await api.setAvatar(it.path, image));
     for (const [target, file] of Object.entries(r.ids)) app.avatarAt[target + '/' + file] = r.avatarAt;
-    ui.toast('已更换头像', 'check');
+    ui.toast(r.result === 'avatar-pending' ? '已设置头像，发布到酒馆时使用' : '已更换头像', 'check');
     return true;
   } catch (e) {
     // A partial failure may have changed some taverns: reload the image anyway.

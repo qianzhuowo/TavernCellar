@@ -69,6 +69,10 @@ export const useUi = defineStore('ui', {
       renameAsk: '',
     /** 「导入文件夹…」 dialog open (ImportDialog in App.vue) */
     importAsk: false,
+    /** 「导入文件」 dialog: files dropped on the window or picked, and the project folder they go to (ImportFilesDialog in App.vue) @type {{files: File[], folder: string}|null} */
+    importFiles: null,
+    /** files are being dragged over the window: the project folder under the pointer ('' = none) @type {{project: string}|null} */
+    dropHover: null,
     /** binding whose 「查看差异」 dialog is open (ChangesDialog in App.vue) @type {{path: string, target: string}|null} */
     changesAsk: null
   }),
@@ -129,6 +133,15 @@ export const useUi = defineStore('ui', {
     setItemView(path, view, file = '') { this.itemView = { ...this.itemView, [path]: { view, file } }; },
     /** @param {string} key */
     toggleGroup(key) { this.collapsed = { ...this.collapsed, [key]: !this.collapsed[key] }; ls.set('cs.collapsed', this.collapsed); },
+    /** 「导入文件…」: lets the user pick tavern files, then opens the import dialog for them. @param {string} [folder] project folder */
+    pickImportFiles(folder = '') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.accept = '.png,.json,image/png,application/json';
+      input.addEventListener('change', () => { if (input.files && input.files.length) this.importFiles = { files: [...input.files], folder }; });
+      input.click();
+    },
     /** @param {string} text @param {string} [icon] */
     toast(text, icon) {
       const id = ++toastSeq;

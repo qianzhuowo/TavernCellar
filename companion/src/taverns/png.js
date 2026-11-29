@@ -94,15 +94,21 @@ export function writeCard(png, card) {
 
 /** `cardPng`'s card chunks moved byte for byte into `imagePng` (a new avatar): the card data stays exactly as stored. */
 export function withImage(cardPng, imagePng) {
-    const isCard = c => {
-        if (c.type !== 'tEXt') return false;
-        const text = decodeText(c.data);
-        return Boolean(text && CARD_KEYS.includes(text.keyword.toLowerCase()));
-    };
-    const card = readChunks(cardPng).filter(isCard);
-    const kept = readChunks(imagePng).filter(c => !isCard(c));
+    const card = readChunks(cardPng).filter(isCardChunk);
+    const kept = readChunks(imagePng).filter(c => !isCardChunk(c));
     const iend = kept.pop();
     return Buffer.concat([SIGNATURE, ...kept.map(c => c.raw), ...card.map(c => c.raw), iend.raw]);
+}
+
+/** The picture of a card PNG without its card chunks (what an imported card's avatar is set to). */
+export function imageOnly(png) {
+    return Buffer.concat([SIGNATURE, ...readChunks(png).filter(c => !isCardChunk(c)).map(c => c.raw)]);
+}
+
+function isCardChunk(c) {
+    if (c.type !== 'tEXt') return false;
+    const text = decodeText(c.data);
+    return Boolean(text && CARD_KEYS.includes(text.keyword.toLowerCase()));
 }
 
 /**

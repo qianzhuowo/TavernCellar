@@ -35,6 +35,10 @@ const TEXT = {
     zh: (w) => `链接的世界书「${w.name}」与角色卡原名不同，没有改名，链接保持不变`,
     en: (w) => `The linked lorebook "${w.name}" is named differently from the card; it kept its name and the link`
   },
+  'avatar-not-set': {
+    zh: (w) => `头像没有放进酒馆（${w.detail}）；图片还保留在工作区，可以之后用「更换头像…」重试`,
+    en: (w) => `The avatar was not set in the tavern (${w.detail}); the picture is still kept in the workspace, try 'Change avatar' later`
+  },
   'rename-confirmed-late': {
     zh: () => '酒馆回应超时，但回读确认已经改名，绑定已更新到新名称'
   },

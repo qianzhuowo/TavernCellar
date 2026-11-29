@@ -100,6 +100,7 @@ characters/Alice/
 - 酒馆助手与小白X的数据**只在非空时**拆出：空脚本列表、空变量对象、空模板不生成文件，原样留在 `card.json`。小白X 无法识别的形态同样留在 `card.json`；`xiaobaix-tasks` 中 `tasks` 以外的键也留在那里。
 - MVU 变量组等其他扩展字段留在 `card.json`。
 - **文件提取**：角色的基础文本字段（角色描述、角色设定、创作者的注释等 `.md`）始终各自成文件；下列部分可选提取：`greetings`（开场白：`first_mes.md` 与 `alternate_greetings/`）、`regex`、`xiaobaix`（小白X脚本及变量）、`helper`（酒馆助手脚本及变量）、`character_book`。状态中角色资料项的 `parts` 列出卡中实际有数据的可选部分（`xiaobaix` / `helper`），Studio 只为这些显示勾选项。`cellar.json` 中资料项的 `layout.exclude` 列出**未提取**的部分，它们留在 `card.json` 里；没有 `layout` 的旧资料项等于全部提取。可在取出时指定（`POST /api/checkout` 的 `exclude`，命令行 `checkout --keep`），也可之后修改（`POST /api/layout { path, exclude }`，`cellar layout`）。修改只重排文件，内容哈希不变；若会变则拒绝并恢复原布局。
+- **待用头像**：还没绑定任何酒馆的角色卡（导入的 PNG 卡、或在 Studio 里「设置头像…」）把头像存为项内隐藏文件 `.avatar.png`（常量 `PENDING_AVATAR`），它不计入内容哈希、不进版本记录。第一次发布到酒馆后经 `item.avatar` 设为该酒馆的头像并删除这个文件；酒馆的 Cellar Link 不支持换头像时保留文件并给出提示 `avatar-not-set`。状态中该项的 `pendingAvatar` 是文件的修改时间（没有为 0），Studio 经 `GET /api/assets/pending-avatar?path=<项>` 显示。
   - 编辑器只加载提取的部分：`GET /api/item` 返回的 `data` 不含未提取部分，另附 `omitted`（被省略的路径）；`PUT /api/item` 带回 `omitted`，伴侣程序从磁盘上的完整卡按原键位补回这些部分再写入。未提取的内容同步时原样保留。
   - 运行时生效的是 `data.extensions.world` 绑定的世界书（ST 保存角色时从它生成 `character_book` 副本）。Studio 提取「角色世界书」时把绑定的书作为独立世界书资料项一起取出，在角色的「世界书」页编辑。
 - **框架识别**：取出结果和状态中的 `frameworks` 列出卡依赖的脚本框架（酒馆助手、MVU、小白X）及依据，用于提示“这张卡需要在酒馆中安装哪些插件”。

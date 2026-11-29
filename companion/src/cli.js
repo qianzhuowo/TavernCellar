@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** cellar — TavernCellar companion CLI. Run `cellar help` for usage. */
-import { resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { configPath, defaultWorkspaceDir, loadConfig, saveConfig } from './config.js';
 import { Workspace } from './workspace/workspace.js';
@@ -44,7 +44,7 @@ const USAGE = `TavernCellar 伴侣程序
                                          以旧名称命名的文件夹一并改名；--with-world 世界书与角色同名时一起改名
   cellar avatar <项路径> <图片.png>     在绑定的每个酒馆里给角色卡换头像（只换图片，卡片内容不变；只接受 PNG，
                                          按原样使用，不裁剪）；酒馆需在运行，或设为不开酒馆也同步
-  cellar import <源文件夹> [--folder 项目]
+  cellar import <源文件夹 | 文件...> [--folder 项目] [--kind 类型] [--api 预设类型]
                                         把 Cellar 格式的资料项文件夹（或装着它们的文件夹）复制进工作区（未绑定）；
                                         项目文件夹默认同源文件夹名
   cellar publish <项路径> <名称> [--target ID] [--with-world]
@@ -440,10 +440,21 @@ async function main() {
             return;
         }
         case 'import': {
-            const [source] = positional;
-            if (!source) throw new Error('用法: cellar import <源文件夹> [--folder 项目文件夹]');
-            const r = await api(config, 'POST', '/api/import', { source: resolve(source), ...(typeof flags.folder === 'string' ? { folder: flags.folder } : {}) });
-            for (const x of r.items) console.log(x.error ? `  未导入 ${x.source}：${x.error}` : `  ${x.source} -> ${x.path}`);
+            if (!positional.length) throw new Error('用法: cellar import <源文件夹 | 文件.png/.json ...> [--folder 项目文件夹] [--kind 类型] [--api 预设类型]');
+            const folder = typeof flags.folder === 'string' ? { folder: flags.folder } : {};
+            const first = await stat(resolve(positional[0])).catch(() => null);
+            if (first?.isDirectory()) {
+                const r = await api(config, 'POST', '/api/import', { source: resolve(positional[0]), ...folder });
+                for (const x of r.items) console.log(x.error ? `  未导入 ${x.source}：${x.error}` : `  ${x.source} -> ${x.path}`);
+                return;
+            }
+            // Tavern files (character cards, lorebooks, presets, regex scripts): one request each, like Studio.
+            for (const file of positional) {
+                const content = (await readFile(resolve(file))).toString('base64');
+                const one = { name: basename(file), content, ...(typeof flags.kind === 'string' ? { kind: flags.kind } : {}), ...(typeof flags.api === 'string' ? { apiId: flags.api } : {}) };
+                const r = await api(config, 'POST', '/api/import/files', { files: [one], ...folder });
+                for (const x of r.items) console.log(x.error ? `  未导入 ${x.file}：${x.error}` : `  ${x.file} -> ${x.path}`);
+            }
             return;
         }
         case 'publish': {

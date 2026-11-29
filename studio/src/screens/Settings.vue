@@ -79,6 +79,32 @@ async function compact() {
 }
 onMounted(loadStorage);
 
+// ---- 局域网连接 (POST /api/lan; takes effect at once) ----
+/** @type {import('vue').Ref<any>} */
+const lan = ref(null);
+const lanBusy = ref(false);
+const lanPort = ref('');
+async function loadLan() {
+  try { lan.value = await api.lan(); lanPort.value = String(lan.value.port); } catch (e) { lan.value = { error: errorText(e) }; }
+}
+/** @param {{enabled?: boolean, port?: number, newKey?: boolean}} body @param {string} [done] */
+async function setLan(body, done = '') {
+  lanBusy.value = true;
+  try {
+    lan.value = await api.setLan(body);
+    lanPort.value = String(lan.value.port);
+    if (lan.value.error) ui.toast(lan.value.error, 'alert');
+    else if (done) ui.toast(done, 'check');
+  } catch (e) { ui.toast(errorText(e), 'alert'); } finally { lanBusy.value = false; }
+}
+function applyLanPort() {
+  const p = Number(lanPort.value);
+  if (lan.value && p !== lan.value.port) setLan({ port: p }, '已改用端口 ' + p);
+}
+const newLanKey = () => setLan({ newKey: true }, '已换新连接码，局域网里的酒馆需要填新地址重新连接');
+const copyLan = async (/** @type {string} */ url) => { await copyText(url); ui.toast('已复制地址', 'copy'); };
+onMounted(loadLan);
+
 // ---- 检查更新 (desktop shell only; published releases only) ----
 /** @type {import('vue').Ref<any>} */
 const upd = ref(null);
@@ -113,7 +139,8 @@ async function installUpdate() {
   try { await updater.install(); } catch (e) { ui.toast(errorText(e), 'alert'); updBusy.value = ''; }
 }
 function openReleases() { window.open((upd.value && upd.value.page) || RELEASES, '_blank', 'noopener'); }
-const RELEASES = 'https://github.com/qianzhuowo/TavernCellar/releases';
+const REPO = 'https://github.com/qianzhuowo/TavernCellar';
+const RELEASES = REPO + '/releases';
 const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString() : '');
 </script>
 
@@ -161,7 +188,7 @@ const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString
     <section id="set-conn" class="set-sec card">
       <h3><Icon name="plug" />连接</h3>
       <div class="set-row">
-        <div class="set-label"><div>端口</div><div class="faint">伴侣程序只监听本机</div></div>
+        <div class="set-label"><div>端口</div><div class="faint">本机的酒馆和工作台用这个端口，只监听本机</div></div>
         <div class="set-ctl"><div class="path-box mono">127.0.0.1:{{ app.port }}</div></div>
       </div>
       <div class="set-sub">
@@ -170,6 +197,33 @@ const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString
         </div>
         <div v-if="!app.detect" class="faint" style="padding: 12px 0"><Icon name="spin" size="sm" /> 正在检测本机酒馆…</div>
         <TavernList v-else />
+      </div>
+      <div class="set-row">
+        <div class="set-label">
+          <div>允许局域网中的酒馆连接</div>
+          <div class="faint">另开一个端口，只接受带连接码的 Cellar Link；工作台和控制接口仍只在本机</div>
+        </div>
+        <div class="set-ctl"><Toggle :model-value="!!lan?.enabled" :disabled="lanBusy || !lan || lan.key === undefined" @update:model-value="(v) => setLan({ enabled: v }, v ? '已允许局域网连接' : '已关闭局域网连接')" /></div>
+      </div>
+      <div v-if="lan?.enabled" class="set-sub">
+        <div class="set-row">
+          <div class="set-label"><div>端口</div><div class="faint">{{ lan.listening ? '正在监听，已连接 ' + lan.connected + ' 个局域网酒馆' : lan.error || '未监听' }}</div></div>
+          <div class="set-ctl">
+            <input v-model="lanPort" class="input mono" style="width: 100px" inputmode="numeric" aria-label="局域网端口" :disabled="lanBusy" @keydown.enter="applyLanPort" @blur="applyLanPort" />
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-label"><div>酒馆里填的地址</div><div class="faint">填到那台电脑酒馆的 Cellar Link 「伴侣程序地址」；地址含连接码，不要发给别人</div></div>
+          <div class="set-ctl" style="flex-direction: column; align-items: stretch">
+            <div v-for="u in lan.urls" :key="u" class="lan-url">
+              <div class="path-box mono" style="flex: 1" :title="u">{{ u }}</div>
+              <button class="btn sm" @click="copyLan(u)"><Icon name="copy" size="sm" />复制</button>
+            </div>
+            <div v-if="!lan.urls.length" class="faint">这台电脑没有局域网地址（未联网？）</div>
+            <div><button class="btn sm ghost" :disabled="lanBusy" title="旧地址失效，已连上的局域网酒馆会断开" @click="newLanKey"><Icon name="refresh" size="sm" />换一个连接码</button></div>
+          </div>
+        </div>
+        <p class="faint lan-note">局域网里的酒馆只在连着时可用（关着时不能离线写入它的文件）。用 https 打开的酒馆页面连不上 ws:// 地址；首次打开时 Windows 防火墙可能会询问，请允许「专用网络」。</p>
       </div>
     </section>
 
@@ -314,6 +368,10 @@ const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString
             <div class="upd-notes">{{ r.notes || '（没有更新说明）' }}</div>
           </article>
         </template>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><div>GitHub</div><div class="faint">项目主页：使用说明、反馈问题、下载各个版本</div></div>
+        <div class="set-ctl"><a class="btn sm" :href="REPO" target="_blank" rel="noopener" :title="REPO"><Icon name="external" size="sm" />打开项目页</a></div>
       </div>
       <div class="set-row">
         <div class="set-label"><div>首次启动向导</div><div class="faint">重新选择工作区、查看 Cellar Link 安装方法</div></div>

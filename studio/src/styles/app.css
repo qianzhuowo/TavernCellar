@@ -182,3 +182,22 @@ a.book-row:hover { background: var(--bg-3); }
 .ws-name label { font-size: var(--fs-sm); }
 .ws-name-btns { display: flex; justify-content: flex-end; gap: 6px; }
 .ws-name .ws-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* 导入文件 by dropping (App.vue): the pointer still reaches the project groups below, which light up */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 150; pointer-events: none; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--bg-0) 55%, transparent); outline: 2px dashed var(--accent-text); outline-offset: -10px;
+}
+.drop-card {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: var(--sp-5) var(--sp-6);
+  max-width: min(460px, calc(100vw - 32px)); background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-xl); box-shadow: var(--shadow-2);
+}
+.drop-card > svg { color: var(--accent-text); }
+.drop-card b { font-size: var(--fs-lg); }
+.drop-card .faint { font-size: var(--fs-sm); }
+.tree-group.drop-on > .tg-head { background: var(--bg-3); outline: 1px solid var(--accent-text); }
+
+/* 设置 → 连接 → 局域网连接 (Settings.vue) */
+.lan-url { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.lan-url .path-box { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lan-note { font-size: var(--fs-sm); margin: 6px 0 0; line-height: 1.6; }

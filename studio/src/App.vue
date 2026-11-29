@@ -13,6 +13,7 @@ import RemoveDialog from './components/RemoveDialog.vue';
 import MoveDialog from './components/MoveDialog.vue';
 import RenameDialog from './components/RenameDialog.vue';
 import ImportDialog from './components/ImportDialog.vue';
+import ImportFilesDialog from './components/ImportFilesDialog.vue';
 import ChangesDialog from './components/ChangesDialog.vue';
 import Shortcuts from './components/Shortcuts.vue';
 import Wizard from './screens/Wizard.vue';
@@ -66,8 +67,44 @@ function load() {
 
 const onHash = () => ui.syncRoute();
 
+// 导入文件 by dropping: files dragged anywhere over the workbench (a project folder group under the pointer is where
+// they go). Every file drag is taken here, so the desktop window never navigates to a dropped file.
+const canDrop = () => app.ready && !showWizard.value && !ui.importFiles;
+const hasFiles = (/** @type {DragEvent} */ ev) => Boolean(ev.dataTransfer && [...ev.dataTransfer.types].includes('Files'));
+const projectAt = (/** @type {EventTarget|null} */ el) => /** @type {HTMLElement|null} */ (el instanceof Element ? el.closest('[data-project]') : null)?.dataset.project || '';
+let dragDepth = 0;
+function onDragEnter(/** @type {DragEvent} */ ev) {
+  if (!hasFiles(ev)) return;
+  ev.preventDefault();
+  dragDepth++;
+  if (canDrop()) ui.dropHover = { project: projectAt(ev.target) };
+}
+function onDragOver(/** @type {DragEvent} */ ev) {
+  if (!hasFiles(ev)) return;
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = canDrop() ? 'copy' : 'none';
+  if (canDrop()) { const project = projectAt(ev.target); if (ui.dropHover?.project !== project) ui.dropHover = { project }; }
+}
+function onDragLeave(/** @type {DragEvent} */ ev) {
+  if (!hasFiles(ev)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) ui.dropHover = null;
+}
+function onDrop(/** @type {DragEvent} */ ev) {
+  if (!hasFiles(ev)) return;
+  ev.preventDefault();
+  dragDepth = 0;
+  ui.dropHover = null;
+  const files = [...(ev.dataTransfer?.files || [])];
+  if (files.length && canDrop()) ui.importFiles = { files, folder: projectAt(ev.target) };
+}
+
 onMounted(() => {
   window.addEventListener('hashchange', onHash);
+  window.addEventListener('dragenter', onDragEnter);
+  window.addEventListener('dragover', onDragOver);
+  window.addEventListener('dragleave', onDragLeave);
+  window.addEventListener('drop', onDrop);
   ui.syncRoute();
   load();
   stopEvents = connectEvents({
@@ -85,7 +122,14 @@ onMounted(() => {
     }
   });
 });
-onBeforeUnmount(() => { window.removeEventListener('hashchange', onHash); if (stopEvents) stopEvents(); });
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', onHash);
+  window.removeEventListener('dragenter', onDragEnter);
+  window.removeEventListener('dragover', onDragOver);
+  window.removeEventListener('dragleave', onDragLeave);
+  window.removeEventListener('drop', onDrop);
+  if (stopEvents) stopEvents();
+});
 </script>
 
 <template>
@@ -135,6 +179,14 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', onHash); if (st
     <MoveDialog v-if="app.ready && ui.moveAsk && app.item(ui.moveAsk)" :key="ui.moveAsk" :path="ui.moveAsk" />
     <RenameDialog v-if="app.ready && ui.renameAsk && app.item(ui.renameAsk)" :key="ui.renameAsk" :path="ui.renameAsk" />
     <ImportDialog v-if="app.ready && ui.importAsk" />
+    <ImportFilesDialog v-if="app.ready && ui.importFiles" />
+    <div v-if="ui.dropHover" class="drop-overlay" aria-hidden="true">
+      <div class="drop-card">
+        <Icon name="download" size="lg" />
+        <b>松开以导入到{{ ui.dropHover.project ? '项目「' + ui.dropHover.project + '」' : '工作区' }}</b>
+        <span class="faint">角色卡 PNG / JSON、世界书、预设、正则脚本；拖到左侧的项目文件夹上可直接放进该项目</span>
+      </div>
+    </div>
     <ChangesDialog v-if="app.ready && ui.changesAsk && app.item(ui.changesAsk.path)" :key="ui.changesAsk.path + '|' + ui.changesAsk.target" :path="ui.changesAsk.path" :target="ui.changesAsk.target" />
   <Toasts />
 </template>

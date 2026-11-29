@@ -106,6 +106,12 @@ export const api = {
   setAvatar: (path, image) => call('POST', '/api/avatar', { path, image }),
   /** Copies Cellar item folders from disk into the workspace. @param {string} source @param {string} [folder] */
   importItems: (source, folder) => call('POST', '/api/import', { source, ...(folder ? { folder } : {}) }),
+  /** 局域网连接: { enabled, listening, port, error, key, addresses, urls, connected } */
+  lan: () => call('GET', '/api/lan'),
+  /** body { enabled?, port?, newKey? } -> the same as lan() */
+  setLan: (body) => call('POST', '/api/lan', body),
+  /** 导入文件 (one file per call keeps each request small): files [{ name, content (base64), kind?, apiId?, as? }]; inspect only reads them. */
+  importFiles: (files, folder, inspect) => call('POST', '/api/import/files', { files, ...(folder ? { folder } : {}), ...(inspect ? { inspect: true } : {}) }, { timeoutMs: 120000 }),
   /** Creates an unbound item in a tavern and binds it there. */
   publish: (path, target, name, withWorld = false) => call('POST', '/api/publish', { path, target, name, withWorld }),
   /** Conflicting slots of one binding. @param {string} path @param {string} [target] */

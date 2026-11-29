@@ -295,7 +295,7 @@
 .ws-home-mark svg { width: 88px; height: 88px; stroke-width: 1; color: var(--text-3); opacity: .35; }
 .ws-home-tip { margin: 6px 0 0; max-width: 520px; color: var(--text-2); font-size: var(--fs-md); line-height: 1.7; cursor: pointer; }
 .ws-home-by { color: var(--text-3); font-size: var(--fs-sm); }
-.ws-home-act { margin-top: 10px; }
+.ws-home-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 .ws-tip-enter-active, .ws-tip-leave-active { transition: opacity .35s var(--ease), transform .35s var(--ease); }
 .ws-tip-enter-from { opacity: 0; transform: translateY(4px); }
 .ws-tip-leave-to { opacity: 0; transform: translateY(-4px); }

@@ -76,7 +76,7 @@ function set(path, value) {
 
 const item = computed(() => app.item(props.path));
 const binding = computed(() => item.value?.bindings?.[0] || null);
-// 「更换头像…」: the avatar lives in the taverns; '' when every binding can take a new one.
+// 「更换头像…」: the avatar lives in the taverns (an unbound card keeps one for publishing); '' when it can be changed now.
 const avatarBlock = computed(() => avatarBlocked(app, item.value));
 const avatarAsk = ref(false);
 const frameworks = computed(() => (item.value?.frameworks || []).map((/** @type {any} */ x) => x.name).join('、'));
@@ -315,8 +315,8 @@ onBeforeUnmount(() => { document.removeEventListener('scroll', onScroll, true); 
 
       <div id="ce-sec-head" class="ce-head">
         <div class="ce-avatar">
-          <Avatar :name="name || '?'" :target="binding?.target || ''" :file="binding?.id || ''" :lazy="false" />
-          <button class="btn sm ghost ce-avatar-btn" type="button" :disabled="!!avatarBlock" :title="avatarBlock || '在绑定的酒馆里换一张头像图片'" @click="avatarAsk = true">更换头像…</button>
+          <Avatar :name="name || '?'" :target="binding?.target || ''" :file="binding?.id || ''" :pending="binding ? '' : path" :pending-at="item?.pendingAvatar || 0" :lazy="false" />
+          <button class="btn sm ghost ce-avatar-btn" type="button" :disabled="!!avatarBlock" :title="avatarBlock || (binding ? '在绑定的酒馆里换一张头像图片' : '选一张图片，发布到酒馆时用作头像')" @click="avatarAsk = true">{{ binding || item?.pendingAvatar ? '更换头像…' : '设置头像…' }}</button>
           <AvatarDialog v-if="avatarAsk" :path="path" @close="avatarAsk = false" />
         </div>
         <div class="ce-meta">

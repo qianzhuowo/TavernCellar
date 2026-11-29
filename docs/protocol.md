@@ -6,6 +6,7 @@
 
 - 伴侣程序监听 `127.0.0.1:<port>`（默认 `7349`）。
 - `GET /link` 升级为 WebSocket：供 Cellar Link 使用。准入条件：Host 为伴侣程序自己的回环地址，且 Origin 存在并属于允许的酒馆来源（见 architecture.md §5）。不满足时返回 HTTP 403。无令牌。
+- 局域网连接（默认关，`GET/POST /api/lan`，body `{ enabled?, port?, newKey? }`，返回 `{ enabled, listening, port, error, key, addresses, urls, connected }`）：另一个端口（默认 `7350`，`DEFAULT_LAN_PORT`）上的 `GET /link?key=<连接码>`，要求 Origin 存在、连接码相符，不校验 Host 与来源；握手与消息和本机连接完全相同。
 - `/api/*`：HTTP 控制接口，供 CLI 与 Studio 主进程使用，需要 `Authorization: Bearer <内部令牌>`（从本机配置文件读取）。其中：
   - `GET /api/detect`：检测本机酒馆（ST 通过回环端口的 `GET /version` 识别；tt 通过进程与运行配置文件中的 `data_root`）、插件是否安装、当前连接及来源。
   - `POST /api/taverns`：`{ st?: boolean, tt?: boolean }`，设置接受哪类酒馆的连接；关闭时断开现有连接（`4403`）。

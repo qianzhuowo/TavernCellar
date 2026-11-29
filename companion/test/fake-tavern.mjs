@@ -4,7 +4,7 @@ import { MSG, PROTOCOL_VERSION, event, okResponse, errorResponse, ProtocolError,
 
 /** Minimal stand-in for Cellar Link backed by an in-memory store. */
 export class FakeTavern {
-    constructor(port, { targetId = 'fake-target-1', host = 'st', origin = 'http://127.0.0.1:8000', headers, capabilities = {} } = {}) {
+    constructor(port, { targetId = 'fake-target-1', host = 'st', origin = 'http://127.0.0.1:8000', headers, capabilities = {}, url = `ws://127.0.0.1:${port}/link` } = {}) {
         this.store = {
             character: new Map([['Alice.png', { name: 'Alice', data: { name: 'Alice', description: 'orig', alternate_greetings: [], extensions: {} } }]]),
             lorebook: new Map([['Book', { entries: { 0: { uid: 0, key: ['k'], comment: 'c', content: 'body' } } }]]),
@@ -13,7 +13,7 @@ export class FakeTavern {
         };
         this.watch = [];
         this.puts = 0;
-        this.ws = new WebSocket(`ws://127.0.0.1:${port}/link`, { origin, headers });
+        this.ws = new WebSocket(url, { origin, headers });
         this.ready = new Promise((resolve, reject) => {
             this.ws.on('open', () => this.ws.send(JSON.stringify(request('h1', MSG.HELLO, {
                 protocol: PROTOCOL_VERSION,

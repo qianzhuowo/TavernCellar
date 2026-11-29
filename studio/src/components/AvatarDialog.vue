@@ -1,6 +1,6 @@
 <script setup>
 // 「更换头像…」: picks an image, shows its centre square (no interactive cropper), and replaces the card's avatar in
-// every bound tavern (POST /api/avatar). The image is converted to a PNG here, so every tavern path receives PNG.
+// every bound tavern (POST /api/avatar; a card in no tavern yet keeps it for publishing). The image is converted to a PNG here, so every tavern path receives PNG.
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import Icon from './Icon.vue';
 import { useApp } from '../stores/app.js';
@@ -63,7 +63,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
     <div class="drawer-scrim qo-scrim" @click="close" />
     <form class="dlg" role="dialog" aria-modal="true" aria-labelledby="av-dlg-title" @submit.prevent="run">
       <h3 id="av-dlg-title"><Icon name="user" />更换「{{ it ? displayName(it) : '' }}」的头像</h3>
-      <p class="faint">在绑定的每个酒馆里换成这张图片（取中间的正方形，最大 {{ SIZE }}px）。只换图片，卡片内容和同步状态不变。</p>
+      <p class="faint">{{ it && !it.bindings.length ? '这张卡还不在酒馆里：图片先存在工作区，第一次发布到酒馆时用作头像' : '在绑定的每个酒馆里换成这张图片' }}（取中间的正方形，最大 {{ SIZE }}px）。只换图片，卡片内容和同步状态不变。</p>
       <input ref="input" class="av-file" type="file" accept="image/png,image/jpeg,image/webp" @change="picked" />
       <div class="av-preview">
         <img v-if="preview" :src="preview" alt="新头像预览" />

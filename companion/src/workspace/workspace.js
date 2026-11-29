@@ -3,7 +3,7 @@
  * See docs/workspace-format.md. All paths handled here stay inside the workspace root.
  */
 import { existsSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, rm, rename, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { ERR, HOST_CHARACTER_FIELDS, ProtocolError, withoutHostFields } from '../../../shared/protocol.js';
 import { hashData } from '../../../shared/hash.js';
@@ -15,6 +15,8 @@ import { Vcs } from '../vcs/vcs.js';
 export const MANIFEST_FILE = 'cellar.json';
 const INTERNAL_DIR = '.cellar';
 const MANIFEST_VERSION = 1;
+/** Avatar of a card that is in no tavern yet (imported from a PNG, or set in Studio before publishing). Hidden: not an item file, not in the history. */
+export const PENDING_AVATAR = '.avatar.png';
 /** How an item's kind is written after its name when it shares a project folder with a same-named item. */
 export const KIND_LABEL = Object.freeze({ character: '角色卡', lorebook: '世界书', preset: '预设', regex: '正则' });
 /** Workspace root folders that hold no items (预设工坊's workshop/prompts.json). */
@@ -318,6 +320,28 @@ export class Workspace {
         await atomicWrite(this.#itemFile(path, rel), content);
     }
 
+    // ---- avatar of a card not in any tavern yet (docs/workspace-format.md 待用头像) ----
+
+    /** The picture an unbound card gets as its avatar when first published (PNG bytes), or null. */
+    async readPendingAvatar(path) {
+        return readFile(this.resolveInside(`${path}/${PENDING_AVATAR}`)).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+    }
+
+    async writePendingAvatar(path, bytes) {
+        const abs = this.resolveInside(`${path}/${PENDING_AVATAR}`);
+        await mkdir(dirname(abs), { recursive: true });
+        await atomicWrite(abs, bytes);
+    }
+
+    async removePendingAvatar(path) {
+        await rm(this.resolveInside(`${path}/${PENDING_AVATAR}`), { force: true });
+    }
+
+    /** When the pending avatar was last written (ms), or null when there is none. */
+    async pendingAvatarTime(path) {
+        return stat(this.resolveInside(`${path}/${PENDING_AVATAR}`)).then(s => Math.round(s.mtimeMs), () => null);
+    }
+
     #itemFile(path, rel) {
         if (typeof rel !== 'string' || !rel || rel.split('/').some(part => !part || part === '.' || part === '..' || isIgnoredName(part))) {
             throw new Error(`Not a file of the item: ${rel}`);
@@ -336,6 +360,7 @@ export class Workspace {
         let kept = [];
         if (deleteFiles) {
             const dir = this.resolveInside(path);
+            await this.removePendingAvatar(path);
             const current = await this.readItemFiles(path);
             for (const rel of Object.keys(current)) {
                 if (owns(rel)) await rm(this.resolveInside(`${path}/${rel}`), { force: true });

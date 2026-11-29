@@ -57,10 +57,10 @@ function renderPanel() {
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
-      <small>自动连接本机的 TavernCellar 伴侣程序（运行 <code>cellar serve</code>），在外部编辑器中编辑角色卡与世界书。无需令牌。</small>
+      <small>自动连接本机的 TavernCellar 伴侣程序（运行 <code>cellar serve</code>），在外部编辑器中编辑角色卡与世界书。无需令牌。要连接局域网里另一台电脑上的 TavernCellar：在那边「设置 → 连接」里打开「允许局域网中的酒馆连接」，把显示的地址填到下面。</small>
       <label class="checkbox_label"><input type="checkbox" id="tavern_cellar_enabled"><span>自动连接</span></label>
       <label for="tavern_cellar_url">伴侣程序地址</label>
-      <input id="tavern_cellar_url" class="text_pole" type="text" spellcheck="false">
+      <input id="tavern_cellar_url" class="text_pole" type="text" spellcheck="false" autocomplete="off" placeholder="${DEFAULT_URL}">
       <label for="tavern_cellar_label">本酒馆名称</label>
       <input id="tavern_cellar_label" class="text_pole" type="text">
       <label for="tavern_cellar_regex_refresh">同步全局正则后</label>

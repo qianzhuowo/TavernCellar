@@ -9,8 +9,9 @@
  *   W != B, T != B  conflict       -> never overwritten silently
  */
 import { hashData } from '../../shared/hash.js';
-import { ERR, MSG, ProtocolError, RENAME_KINDS, assertAvatarRequest, assertItemRef, assertNewItemName, parsePresetId } from '../../shared/protocol.js';
+import { ERR, GLOBAL_REGEX_ID, MSG, ProtocolError, RENAME_KINDS, assertAvatarRequest, assertItemRef, assertNewItemName, parsePresetId, presetId } from '../../shared/protocol.js';
 import { newItem } from './defaults.js';
+import { readImportFile } from './import-files.js';
 import { CODECS, codecFor } from './codec/index.js';
 import { assignEntryUids } from './codec/lorebook.js';
 import { CHARACTER_PARTS, META_FILE as ITEM_META_FILE, migrateExclude, omitParts, presentParts, restoreParts } from './codec/character.js';
@@ -1051,7 +1052,13 @@ export class SyncEngine {
         const item = this.requireItem(path);
         if (item.kind !== 'character') throw new ProtocolError(ERR.BAD_REQUEST, '只有角色卡有头像');
         const targets = Object.keys(item.bindings ?? {});
-        if (!targets.length) throw new ProtocolError(ERR.BAD_REQUEST, `${item.path} 没有绑定酒馆；头像存在酒馆里，先发布到酒馆再换头像`);
+        if (!targets.length) {
+            // Not in any tavern yet: kept with the item until it is first published.
+            assertAvatarRequest({ kind: item.kind, id: 'pending.png', image });
+            await this.withLock(item.path, () => this.ws.writePendingAvatar(item.path, Buffer.from(image, 'base64')));
+            this.log(`avatar of ${item.path} kept for publishing`);
+            return { path: item.path, result: 'avatar-pending', ids: {}, avatarAt: Date.now(), warnings: [] };
+        }
         for (const targetId of targets) {
             assertAvatarRequest({ kind: item.kind, id: item.bindings[targetId].id, image });
             this.#avatarConn(targetId);
@@ -1083,6 +1090,7 @@ export class SyncEngine {
             throw new ProtocolError(failure.code ?? ERR.HOST_ERROR,
                 `${failure.message}（已在 ${done.map(id => this.#targetLabel(id)).join('、')} 换了头像；这个酒馆里仍是旧头像）`, { path: item.path, done });
         }
+        await this.ws.removePendingAvatar(item.path); // one kept for publishing is replaced too
         return { path: item.path, result: 'avatar-set', ids: Object.fromEntries(targets.map(id => [id, item.bindings[id].id])), avatarAt: Date.now(), warnings };
     }
 
@@ -1202,16 +1210,20 @@ export class SyncEngine {
         } else {
             world = undefined;
         }
-        const created = await this.#createOne(kind, name, world, folder);
+        const created = await this.#createOne(kind, newItem(kind, name, { world }), folder);
         if (!world) return created;
         const existing = this.ws.findWorld(world, null, created.path);
         if (existing) return { ...created, world: { name: world, path: existing.path, created: false } };
-        const book = await this.#createOne('lorebook', world, undefined, folder);
+        const book = await this.#createOne('lorebook', newItem('lorebook', world), folder);
         return { ...created, world: { name: world, path: book.path, created: true } };
     }
 
-    async #createOne(kind, name, world, folder) {
-        const { id, data } = newItem(kind, name, { world });
+    /**
+     * Adds an unbound item holding `data` (made in Cellar, or read from an imported file); `id` is the item's id in a
+     * tavern-to-be (its name; presets `<apiId>/<name>`), which names its folder. `avatar`: PNG bytes a card gets as
+     * its avatar when first published.
+     */
+    async #createOne(kind, { id, data }, folder, { avatar } = {}) {
         const path = this.ws.allocateItemPath(kind, id, folder);
         const item = { path, kind, bindings: {} };
         return this.withLock(path, async () => {
@@ -1219,12 +1231,72 @@ export class SyncEngine {
             const codec = codecFor(kind);
             const options = kind === 'preset' ? { apiId: parsePresetId(id).apiId } : await this.decodeOptions(item);
             await this.ws.writeItemFiles(path, codec.decode(data, options), codec.owns);
+            if (avatar) await this.ws.writePendingAvatar(path, avatar);
             await this.ws.saveManifest();
             await this.#markOrigin(item);
             this.onHistory();
             this.log(`created ${kind} ${path}`);
             return { path, kind, id };
         });
+    }
+
+    /**
+     * 导入文件: tavern files (card PNG / JSON, lorebook, preset, regex scripts; see import-files.js) become unbound
+     * items in `folder` (empty: their kind folders), the way 新建 makes them; regex scripts are added to the global
+     * regex list (taken from a connected tavern, or made, when the workspace has none). `files[]`: { name, content
+     * (base64), kind?, apiId?, as? (item name instead of the card's / file's) }. `inspect`: only read the files and say
+     * what each is, writing nothing (Studio's confirmation). One file failing does not stop the others; its `error`
+     * says why.
+     */
+    async importFiles({ files, folder = '', inspect = false } = {}) {
+        if (!Array.isArray(files) || !files.length) throw new ProtocolError(ERR.BAD_REQUEST, 'files 应为要导入的文件列表');
+        if (typeof folder !== 'string') throw new ProtocolError(ERR.BAD_REQUEST, 'folder 应为项目文件夹名');
+        folder = folder.trim();
+        const results = [];
+        for (const file of files) {
+            const out = { file: String(file?.name ?? '') };
+            try {
+                const read = readImportFile(file ?? {});
+                Object.assign(out, { kind: read.kind, ...(read.name !== undefined ? { name: read.name } : {}), ...(read.apiId ? { apiId: read.apiId } : {}), ...(read.count !== undefined ? { count: read.count } : {}), ...(read.image ? { avatar: true } : {}) });
+                if (read.kind !== 'regex') {
+                    const as = typeof file.as === 'string' && file.as.trim() ? file.as.trim() : read.name;
+                    assertNewItemName(as);
+                    out.name = as;
+                    this.ws.itemFolder(read.kind, folder);
+                }
+                if (inspect) { results.push(out); continue; }
+                if (read.kind === 'regex') {
+                    out.path = await this.#addRegexScripts(read.scripts);
+                } else {
+                    const id = read.kind === 'preset' ? presetId(read.apiId, out.name) : out.name;
+                    const data = read.kind === 'character' ? renameCharacter(read.data, out.name) : read.data;
+                    const avatar = read.image ? Buffer.from(read.image, 'base64') : undefined;
+                    out.path = (await this.#createOne(read.kind, { id, data }, folder, { avatar })).path;
+                }
+                this.log(`imported ${out.file} -> ${out.path}`);
+            } catch (error) {
+                out.error = error.message;
+                if (error.details?.needsType) out.needsType = true;
+            }
+            results.push(out);
+        }
+        return { folder, items: results };
+    }
+
+    /** Appends scripts to the workspace's global regex list (one undo step), getting the list first when there is none. */
+    async #addRegexScripts(scripts) {
+        let item = this.ws.manifest.items.find(i => i.kind === 'regex');
+        if (!item) {
+            const live = this.targets.list()[0];
+            const path = live ? (await this.checkout(live.id, { kind: 'regex', id: GLOBAL_REGEX_ID })).path : (await this.#createOne('regex', newItem('regex'), '')).path;
+            item = this.requireItem(path);
+        }
+        await this.withLock(item.path, async () => {
+            const current = await this.encodeItem(item);
+            const data = { ...current.data, scripts: [...(current.data.scripts ?? []), ...scripts] };
+            await this.#undoable(item, () => this.writeItem(item, data));
+        });
+        return item.path;
     }
 
     /**
@@ -1238,6 +1310,7 @@ export class SyncEngine {
     async publish(path, { target: targetSpec, name, withWorld = false } = {}) {
         const result = await this.#publishOne(path, { target: targetSpec, name });
         const item = this.requireItem(path);
+        result.warnings = [...result.warnings, ...await this.#applyPendingAvatar(item, result.target, result.id)];
         const worldName = item.kind === 'character' && withWorld ? linkedWorldName(result.data) : undefined;
         const { data: _data, ...out } = result;
         if (!worldName) return out;
@@ -1252,6 +1325,32 @@ export class SyncEngine {
             if (error.code === ERR.CONFLICT && error.details?.id) warning.existing = error.details.id;
             return { ...out, world: { name: worldName, path: book.path, published: false }, warnings: [...out.warnings, warning] };
         }
+    }
+
+    /**
+     * A card published for the first time takes the avatar kept with it (PENDING_AVATAR, e.g. the picture of an
+     * imported PNG) through the same `item.avatar` step as 换头像; afterwards the avatar lives in the tavern and the
+     * kept file goes. When that is not possible now the file stays and a warning says so.
+     */
+    async #applyPendingAvatar(item, targetId, id) {
+        if (item.kind !== 'character') return [];
+        const bytes = await this.ws.readPendingAvatar(item.path);
+        if (!bytes) return [];
+        let result;
+        try {
+            const image = bytes.toString('base64');
+            assertAvatarRequest({ kind: 'character', id, image });
+            result = await this.#avatarConn(targetId).link.request(MSG.ITEM_AVATAR, { kind: 'character', id, image });
+        } catch (error) {
+            this.log(`avatar of ${item.path} not set in ${targetId}: ${error.message}`);
+            return [{ code: 'avatar-not-set', detail: error.message }];
+        }
+        await this.ws.removePendingAvatar(item.path);
+        this.log(`avatar of ${item.path} set in ${targetId}`);
+        if (result.hash !== this.ws.getSyncState(item.path, targetId)?.base && this.targets.tryGetLive(targetId)) {
+            await this.onItemChanged(targetId, { kind: 'character', id, hash: result.hash });
+        }
+        return result.warnings ?? [];
     }
 
     async #publishOne(path, { target: targetSpec, name } = {}) {
@@ -1995,7 +2094,8 @@ export class SyncEngine {
                 };
             }));
             const top = item.path.split('/')[0];
-            items.push({ path: item.path, kind: item.kind, name: this.ws.itemName(item), ...(isProjectFolder(top) ? { project: top } : {}), hash: localHash, error, bindings, edits: await this.undoState(item.path), ...(item.layout ? { layout: item.layout } : {}), ...(frameworks ? { frameworks } : {}), ...(parts ? { parts } : {}), ...(world ? { world } : {}) });
+            const pendingAvatar = item.kind === 'character' ? await this.ws.pendingAvatarTime(item.path) : null;
+            items.push({ path: item.path, kind: item.kind, name: this.ws.itemName(item), ...(isProjectFolder(top) ? { project: top } : {}), hash: localHash, error, bindings, edits: await this.undoState(item.path), ...(item.layout ? { layout: item.layout } : {}), ...(frameworks ? { frameworks } : {}), ...(parts ? { parts } : {}), ...(world ? { world } : {}), ...(pendingAvatar ? { pendingAvatar } : {}) });
         }
         return {
             workspace: this.ws.root,

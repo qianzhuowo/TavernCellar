@@ -3,7 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_PORT } from '../../shared/protocol.js';
+import { DEFAULT_LAN_PORT, DEFAULT_PORT } from '../../shared/protocol.js';
+
+/** A new 连接码 for 局域网连接 (config.lan.key): shown to the user, typed or pasted into a remote tavern's Cellar Link. */
+export function newLanKey() {
+    return randomBytes(12).toString('hex');
+}
 
 export function cellarHome() {
     return process.env.CELLAR_HOME || join(homedir(), '.tavern-cellar');
@@ -43,6 +48,11 @@ export async function loadConfig() {
         if (typeof config.taverns[host] !== 'boolean') { config.taverns[host] = true; changed = true; }
     }
     if (!Array.isArray(config.stPorts)) { config.stPorts = [8000]; changed = true; }
+    // 局域网连接 (off by default): a second port for Cellar Links of taverns on other machines, which must show `key`.
+    if (!config.lan || typeof config.lan !== 'object') { config.lan = {}; changed = true; }
+    if (typeof config.lan.enabled !== 'boolean') { config.lan.enabled = false; changed = true; }
+    if (!Number.isInteger(config.lan.port)) { config.lan.port = DEFAULT_LAN_PORT; changed = true; }
+    if (typeof config.lan.key !== 'string' || config.lan.key.length < 16) { config.lan.key = newLanKey(); changed = true; }
     if (!config.locations || typeof config.locations !== 'object') { config.locations = { st: [], tt: [] }; changed = true; }
     for (const host of ['st', 'tt']) {
         if (!Array.isArray(config.locations[host])) { config.locations[host] = []; changed = true; }

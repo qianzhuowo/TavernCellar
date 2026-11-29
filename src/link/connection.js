@@ -115,7 +115,7 @@ export class LinkClient {
         this.retryTimer = null;
         this.lastAttempt = Date.now();
         const hello = this.getHello();
-        this.onStatus(STATUS.CONNECTING, hello.url);
+        this.onStatus(STATUS.CONNECTING, hello.url.replace(/([?&]key=)[^&]*/, '$1…')); // a 局域网连接 key is not shown
         let socket;
         try {
             socket = new WebSocket(hello.url);
