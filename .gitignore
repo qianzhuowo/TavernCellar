@@ -156,3 +156,11 @@ playwright/.auth/
 playwright/.cache/
 *.webm
 *.trace
+
+# High-fidelity preview (docs/ui-preview.md §6): session folders hold the frontend's saves (settings with tavern
+# secrets left out but real names and paths); headless-Chrome profiles and screenshots from preview live tests
+.cellar/render-host/
+render-host-*/
+cdp-profile/
+/profile*/
+/rh*.png
