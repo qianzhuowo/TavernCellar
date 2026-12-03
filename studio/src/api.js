@@ -166,7 +166,15 @@ untagVersion: (name, path) => call('POST', '/api/history/untag', { name, path })
      */
     preview: (target, input) => call('POST', '/api/preview', { target, input: input || undefined }, { timeoutMs: 130000 }),
   /** Read-only stylesheet of the local SillyTavern for the interface preview: { source: null } when none is found. */
-  renderShell: () => call('GET', '/api/render/shell')
+  renderShell: () => call('GET', '/api/render/shell'),
+  /**
+   * High-fidelity preview (docs/ui-preview.md §6): the local SillyTavern's frontend shows this card on its own port.
+   * @param {{path: string, greeting: number, sample?: string, userName?: string}} b @returns {Promise<{id: string, url: string, stVersion: string}>}
+   */
+  renderHostOpen: (b) => call('POST', '/api/render-host/open', b, { timeoutMs: 60000 }),
+  renderHostClose: (id) => call('POST', '/api/render-host/close', { id }),
+  /** @returns {Promise<{open: boolean, entries: {kind: string, method: string, path: string, at: number}[]}>} */
+  renderHostLog: (id) => call('POST', '/api/render-host/log', { id })
 };
 
 /** Shown when a tavern page stops answering (usually a backgrounded, frozen browser tab). */

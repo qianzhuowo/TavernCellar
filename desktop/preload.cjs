@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('cellarDesktop', {
     openInEditor: absPath => ipcRenderer.invoke('cellar:open-in-editor', String(absPath)),
     /** Opens Chromium DevTools for the Studio window (interface preview's element inspection). */
     openDevTools: () => ipcRenderer.invoke('cellar:open-devtools'),
+    /** Shows the high-fidelity preview (a render-host URL) in its own window; resolves when that window closes. */
+    openRenderHost: (url, width, height) => ipcRenderer.invoke('cellar:render-host-window', String(url), Number(width), Number(height)),
+    /** Copies a screenshot of the open preview window to the clipboard. @returns {Promise<boolean>} */
+    captureRenderHost: () => ipcRenderer.invoke('cellar:render-host-capture'),
     /** Published releases newer than this app, with their notes. */
     checkUpdate: () => ipcRenderer.invoke('cellar:update-check'),
     /** Downloads the newest release (installed app only). @returns {Promise<{version?: string, error?: string}>} */

@@ -296,7 +296,7 @@ onBeforeUnmount(() => { document.removeEventListener('scroll', onScroll, true); 
         </div>
       </div>
       <!-- 界面预览: offline approximate rendering (docs/ui-preview.md §4) -->
-      <RenderPreview v-else-if="view === 'render'" class="ce-pane" :char="name" :first-mes="String(f('first_mes') || '')" :greetings="greetings" :scripts="regexScripts || []" />
+      <RenderPreview v-else-if="view === 'render'" class="ce-pane" :path="path" :char="name" :first-mes="String(f('first_mes') || '')" :greetings="greetings" :scripts="regexScripts || []" />
       <div v-else class="ce-layout">
       <nav class="ce-outline" aria-label="大纲">
         <div class="ce-outline-h"><Icon name="outline" size="sm" />大纲</div>

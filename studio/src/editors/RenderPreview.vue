@@ -10,10 +10,13 @@ import { formatMessage } from '../render/pipeline.js';
 import { tavernTheme } from '../render/theme.js';
 import { RENDERERS } from '../render/frames.js';
 import { useApp } from '../stores/app.js';
+import { useUi } from '../stores/ui.js';
 import { api, errorText } from '../api.js';
 import { desktop } from '../lib/desktop.js';
 
 const props = defineProps({
+  /** workspace item path (needed for the high-fidelity preview) */
+  path: { type: String, default: '' },
   char: { type: String, default: '' },
   firstMes: { type: String, default: '' },
   greetings: { type: Array, default: () => [] },
@@ -44,6 +47,53 @@ const greetingOptions = computed(() => [
   ...props.greetings.map((_, i) => ({ value: i + 1, label: `其他开场 ${i + 1}` }))
 ]);
 const greetingText = computed(() => (greetingIndex.value === 0 ? props.firstMes : String(props.greetings[greetingIndex.value - 1] ?? '')));
+
+// 高保真预览 (docs/ui-preview.md §6): the local SillyTavern's own frontend with this card, in its own window (desktop)
+// or a browser tab. Nothing it does is saved; writes and endpoints the preview tavern lacks show up in its log.
+const hifi = ref(/** @type {{id: string, url: string, stVersion: string}|null} */ (null));
+const hifiBusy = ref(false);
+const hifiError = ref('');
+const hifiLog = ref(/** @type {{kind: string, method: string, path: string}[]} */ ([]));
+let hifiTimer = 0;
+async function openHifi(/** @type {'window'|'browser'} */ where) {
+  hifiBusy.value = true;
+  hifiError.value = '';
+  try {
+    const s = await api.renderHostOpen({ path: props.path, greeting: greetingIndex.value, sample: sample.value.trim() ? sample.value : '', userName: user.value });
+    hifi.value = s;
+    hifiLog.value = [];
+    clearInterval(hifiTimer);
+    hifiTimer = window.setInterval(refreshHifiLog, 2000);
+    if (where === 'browser') window.open(s.url, '_blank', 'noopener');
+    else desktop.openRenderHost(s.url, frameWidth.value, 900).then(() => closeHifi(s.id));
+  } catch (e) {
+    hifiError.value = errorText(e);
+  } finally {
+    hifiBusy.value = false;
+  }
+}
+async function refreshHifiLog() {
+  const s = hifi.value;
+  if (!s) return;
+  try {
+    const r = await api.renderHostLog(s.id);
+    if (hifi.value?.id !== s.id) return;
+    if (!r.open) { hifi.value = null; clearInterval(hifiTimer); return; }
+    hifiLog.value = r.entries;
+  } catch (e) { hifiError.value = errorText(e); }
+}
+async function closeHifi(/** @type {string} */ id) {
+  if (hifi.value?.id !== id) return;
+  clearInterval(hifiTimer);
+  hifi.value = null;
+  try { await api.renderHostClose(id); } catch (e) { hifiError.value = errorText(e); }
+}
+async function captureHifi() {
+  useUi().toast(await desktop.captureRenderHost() ? '已把预览窗口截图复制到剪贴板' : '截图失败：预览窗口已关闭', 'copy');
+}
+const hifiMissing = computed(() => hifiLog.value.filter((e) => e.kind === 'unimplemented'));
+const hifiWrites = computed(() => hifiLog.value.filter((e) => e.kind === 'write'));
+onBeforeUnmount(() => { if (hifi.value) closeHifi(hifi.value.id); });
 
 // Global regex: the workspace's single global regex item, run before the character's (tavern order). Preset regex is
 // not included yet (no "current preset" outside a tavern).
@@ -162,6 +212,24 @@ const unmatchedNote = computed(() => (renderer.value === 'jsr'
       <button class="btn sm" title="重新渲染" @click="render"><Icon name="undo" size="sm" />重新渲染</button>
       <button v-if="desktop.devtools" class="btn sm" title="Chromium 开发者工具（F12），元素面板可以进入预览里的 iframe" @click="desktop.openDevTools()"><Icon name="code" size="sm" />开发者工具</button>
     </div>
+    <div class="rp-bar">
+      <b>高保真预览</b>
+      <span class="faint">用本机 SillyTavern 自己的前端和已启用的扩展显示这张卡（当前开场白与样例回复），不调用模型，什么都不保存到酒馆。</span>
+      <span class="grow" />
+      <button v-if="desktop.renderHostWindow" class="btn sm primary" :disabled="hifiBusy || !path" @click="openHifi('window')">在新窗口打开</button>
+      <button class="btn sm" :disabled="hifiBusy || !path" @click="openHifi('browser')">在浏览器中打开</button>
+      <button v-if="hifi && desktop.renderHostWindow" class="btn sm" title="把预览窗口截图复制到剪贴板" @click="captureHifi">截图</button>
+      <button v-if="hifi" class="btn sm" @click="closeHifi(hifi.id)">关闭预览</button>
+    </div>
+    <div v-if="hifiError" class="banner conflict">{{ hifiError }}</div>
+    <div v-if="hifi" class="rp-note faint rp-hifi">
+      <div>预览中：SillyTavern {{ hifi.stVersion }}。重新打开才会用上新改的卡。</div>
+      <div v-if="hifiWrites.length">酒馆前端做了 {{ hifiWrites.length }} 次保存，只写进了临时目录，关闭预览后丢弃。</div>
+      <details v-if="hifiMissing.length">
+        <summary>预览酒馆没有实现的接口：{{ hifiMissing.length }} 次调用（返回 501；扩展的联网、模型、保存类功能在预览里不可用）</summary>
+        <div v-for="(e, i) in hifiMissing" :key="i" class="mono">{{ e.method }} {{ e.path }}</div>
+      </details>
+    </div>
     <div class="rp-note faint">
       <Icon name="alert" size="sm" />
       近似预览：按酒馆的格式化流程在本地渲染，代码块里的界面运行在隔离的 iframe 中，不能访问父页面；酒馆助手注入的 jQuery / Vue 等库与变量、MVU 接口不提供，相关调用记在下方。最终效果以真实酒馆为准。
@@ -214,6 +282,7 @@ const unmatchedNote = computed(() => (renderer.value === 'jsr'
 .rp-inputs { width: 360px; flex: none; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); border-right: 1px solid var(--line); overflow: auto; }
 .rp-inputs .textarea { min-height: 140px; }
 .rp-diag { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-xs); }
+.rp-hifi { flex-direction: column; }
 .rp-floor { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-2); background: var(--bg-2); border-radius: var(--r-md); }
 .rp-frame { display: flex; flex-direction: column; gap: 2px; padding-left: var(--sp-2); border-left: 2px solid var(--line); word-break: break-word; }
 .rp-warn { color: var(--st-dirty, #d9a441); display: flex; gap: 4px; align-items: center; }

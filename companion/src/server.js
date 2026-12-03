@@ -22,9 +22,11 @@ import { defaultWorkspaceDir, newLanKey, saveConfig } from './config.js';
 import { Workspace } from './workspace/workspace.js';
 import { OFFLINE_SYNC_MODES, detectTtDataRoot, offlineSyncMode, resolveLocations } from './taverns/locations.js';
 import { OfflineLink } from './taverns/offline.js';
+import { placeholderPng } from './taverns/png.js';
 import { AssetCache } from './assets.js';
 import { previewPrompt } from './preview.js';
 import { readRenderShell } from './render-shell.js';
+import { RenderHost } from './render-host/host.js';
 import { serveTavernAssets } from './tavern-assets.js';
 
 export const SERVER_NAME = 'TavernCellar';
@@ -630,6 +632,39 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
     }
 
     /** GET /api/assets/avatar?target=&id= : image bytes for <img src>, cached per tavern + file (see assets.js). */
+    const renderHost = new RenderHost({ log });
+
+    /**
+     * High-fidelity interface preview (docs/ui-preview.md §6): the first usable local SillyTavern shows this workspace
+     * card. @param {{path: string, greeting?: number, sample?: string, userName?: string}} b
+     */
+    async function openRenderHost(b) {
+        const item = engine.requireItem(String(b.path ?? ''));
+        if (item.kind !== 'character') throw new ProtocolError(ERR.BAD_REQUEST, '高保真预览只支持角色卡');
+        const loc = (await resolveLocations(config.locations ?? [])).find(l => l.host === 'st' && l.installDir && l.userDir && !l.error);
+        if (!loc) throw new ProtocolError(ERR.BAD_REQUEST, '高保真预览需要本机 SillyTavern：请先在设置里填写 SillyTavern 的安装位置');
+        const { data: card } = await engine.withLock(item.path, () => engine.encodeItem(item));
+        return renderHost.open({
+            loc, card,
+            avatar: await previewAvatar(item),
+            greeting: Number.isInteger(b.greeting) ? b.greeting : 0,
+            sample: typeof b.sample === 'string' ? b.sample : '',
+            userName: typeof b.userName === 'string' ? b.userName : '',
+            dir: join(workspace.root, '.cellar', 'render-host'),
+        });
+    }
+
+    /** The card's picture: its pending avatar, else the one in the first tavern it is bound to, else a placeholder. */
+    async function previewAvatar(item) {
+        const pending = await engine.ws.readPendingAvatar(item.path);
+        if (pending) return pending;
+        for (const [targetId, binding] of Object.entries(item.bindings ?? {})) {
+            const got = await assets.get(targetId, 'avatar', binding.id).catch(() => null);
+            if (got?.body) return got.body;
+        }
+        return placeholderPng();
+    }
+
     async function sendAvatar(req, res) {
         const query = new URL(req.url, 'http://127.0.0.1').searchParams;
         const { mime, body, etag } = await assets.get(query.get('target') ?? '', 'avatar', query.get('id') ?? '');
@@ -710,6 +745,9 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
         'POST /api/follow': b => engine.follow(b.path, b),
         'POST /api/preview': b => previewPrompt({ targets, workspace: () => engine.ws }, b),
         'GET /api/render/shell': () => readRenderShell(config.locations),
+        'POST /api/render-host/open': b => openRenderHost(b),
+        'POST /api/render-host/close': b => renderHost.closeSession(String(b.id ?? '')),
+        'POST /api/render-host/log': b => renderHost.readLog(String(b.id ?? '')),
         'GET /api/lan': () => lanStatus(),
         'POST /api/lan': b => setLan(b),
     };
@@ -837,6 +875,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             eventClients.clear();
             for (const client of wss.clients) client.terminate();
             await stopLan();
+            await renderHost.close();
             const closed = new Promise(resolve => server.close(() => resolve()));
             server.closeAllConnections(); // keep-alive sockets from the Studio window would otherwise hold close() open
             await closed;

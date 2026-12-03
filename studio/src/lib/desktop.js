@@ -14,7 +14,13 @@ export const desktop = {
   openInEditor(p) { return callNative('openInEditor', p); },
   /** Chromium DevTools for the Studio window; absent in a browser (use its own F12). */
   get devtools() { const n = native(); return !!(n && n.openDevTools); },
-  openDevTools() { const n = native(); return n && n.openDevTools ? n.openDevTools() : Promise.resolve(false); }
+  openDevTools() { const n = native(); return n && n.openDevTools ? n.openDevTools() : Promise.resolve(false); },
+  /** Own window for the high-fidelity preview; absent in a browser (the preview then opens in a tab). */
+  get renderHostWindow() { const n = native(); return !!(n && n.openRenderHost); },
+  /** Resolves when the preview window closes. */
+  openRenderHost(/** @type {string} */ url, /** @type {number} */ w, /** @type {number} */ h) { return native().openRenderHost(url, w, h); },
+  /** Copies a screenshot of the preview window to the clipboard. @returns {Promise<boolean>} */
+  captureRenderHost() { const n = native(); return n && n.captureRenderHost ? n.captureRenderHost() : Promise.resolve(false); }
 };
 
 /**
