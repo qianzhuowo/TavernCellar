@@ -7,6 +7,7 @@ import Icon from '../components/Icon.vue';
 import Seg from '../components/Seg.vue';
 import Toggle from '../components/Toggle.vue';
 import CardText from '../components/card/CardText.vue';
+import { compileFind, regexStages, unexpandedMacros, PLACEMENT } from '../render/regex.js';
 
 const props = defineProps({
   scripts: { type: Array, required: true },
@@ -101,24 +102,24 @@ function toggleEnabled(/** @type {any} */ s) { s.disabled = !s.disabled; edited(
 const PLACEMENT_SHORT = { 1: '输入', 2: '输出', 3: '命令', 5: '世界', 6: '推理' };
 const placeText = (/** @type {any} */ s) => (Array.isArray(s.placement) ? s.placement.map((/** @type {number} */ p) => PLACEMENT_SHORT[/** @type {1} */ (p)] || p).join('·') : '');
 
-// Live test: JavaScript RegExp from "/pattern/flags" (ST's own parsing; macros are not expanded here).
+// Live test with the tavern's own semantics (src/render/regex.js): the three moments this script can act on a message.
 const sample = ref('');
+const names = ref({ char: '', user: 'User' });
+const STAGES = [
+  { key: 'stored', label: '写入存档', hint: '两个「仅…」都不勾时生效' },
+  { key: 'display', label: '显示', hint: '勾了「仅格式显示」时生效' },
+  { key: 'prompt', label: '发给 AI', hint: '勾了「仅格式提示词」时生效' }
+];
 const test = computed(() => {
   void rev.value;
   const s = current.value;
-  if (!s || !s.findRegex) return { out: '', error: '' };
-  const m = /^\/([\w\W]+?)\/([gimsuyd]*)$/.exec(s.findRegex);
-  try {
-    const re = m ? new RegExp(m[1], m[2]) : new RegExp(s.findRegex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-    let out = sample.value.replace(re, (/** @type {string[]} */ ...args) => {
-      const groups = args.slice(0, -2).filter((x) => typeof x === 'string' || x === undefined);
-      return String(s.replaceString ?? '').replace(/\{\{match\}\}/gi, '$0').replace(/\$(\d+)/g, (_, n) => groups[Number(n)] ?? '');
-    });
-    for (const t of Array.isArray(s.trimStrings) ? s.trimStrings : []) out = out.split(t).join('');
-    return { out, error: '' };
-  } catch (e) {
-    return { out: '', error: String(/** @type {any} */ (e).message || e) };
-  }
+  if (!s || !s.findRegex) return { stages: null, error: '', macros: [] };
+  const ctx = { char: names.value.char, user: names.value.user };
+  const { error } = compileFind(s, ctx);
+  if (error) return { stages: null, error, macros: [] };
+  // Run as if enabled and placed on AI output, so the author sees the effect while the script is still off.
+  const stages = regexStages(sample.value, [{ ...s, disabled: false, placement: s.placement?.length ? s.placement : [PLACEMENT.AI_OUTPUT] }], { placement: (s.placement && s.placement[0]) || PLACEMENT.AI_OUTPUT }, ctx);
+  return { stages, error: '', macros: unexpandedMacros(stages.stored + stages.display + stages.prompt) };
 });
 </script>
 
@@ -213,10 +214,20 @@ const test = computed(() => {
     </div>
 
     <div class="card rx-test">
-      <div class="field-label">试一试 <span class="hint">· 只在这里试，不写入；宏不展开</span></div>
+      <div class="field-label">试一试 <span v-pre class="hint">· 按酒馆的规则只在这里试，不写入；宏只展开 {{char}} {{user}} {{random}} {{roll}}</span></div>
+      <div class="rx-test-names">
+        <label>角色名 <input v-model="names.char" class="input" placeholder="{{char}}" /></label>
+        <label>用户名 <input v-model="names.user" class="input" placeholder="{{user}}" /></label>
+      </div>
       <textarea v-model="sample" class="textarea code" rows="3" spellcheck="false" placeholder="输入一段文本查看替换结果" />
       <div v-if="test.error" class="rx-test-err"><Icon name="alert" size="sm" />{{ test.error }}</div>
-      <pre v-else-if="sample" class="rx-test-out mono">{{ test.out }}</pre>
+      <template v-else-if="sample && test.stages">
+        <div v-for="st in STAGES" :key="st.key" class="rx-stage">
+          <div class="rx-stage-head"><b>{{ st.label }}</b><span class="faint">{{ st.hint }}</span><span v-if="test.stages[st.key] === sample" class="faint">· 未改变</span></div>
+          <pre class="rx-test-out mono">{{ test.stages[st.key] }}</pre>
+        </div>
+        <div v-if="test.macros.length" class="faint rx-stage-head">未展开的宏（酒馆里会展开）：{{ test.macros.join(' ') }}</div>
+      </template>
     </div>
   </section>
   <section v-else class="rx-detail empty"><Icon name="regex" /><h3>选择一条正则</h3></section>
@@ -252,5 +263,10 @@ const test = computed(() => {
 .rx-detail :deep(.textarea.code) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rx-find :deep(.textarea) { min-height: 0; }
 .rx-test-err { color: var(--st-conflict); display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); }
+.rx-test-names { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); }
+.rx-test-names label { display: flex; align-items: center; gap: 6px; }
+.rx-test-names .input { width: 140px; }
+.rx-stage { display: flex; flex-direction: column; gap: 4px; }
+.rx-stage-head { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-xs); }
 .grow { flex: 1; min-width: 0; }
 </style>

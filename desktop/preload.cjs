@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('cellarDesktop', {
     showInFolder: absPath => ipcRenderer.invoke('cellar:show-in-folder', String(absPath)),
     /** Opens a file or folder with the system default app. @param {string} absPath */
     openInEditor: absPath => ipcRenderer.invoke('cellar:open-in-editor', String(absPath)),
+    /** Opens Chromium DevTools for the Studio window (interface preview's element inspection). */
+    openDevTools: () => ipcRenderer.invoke('cellar:open-devtools'),
     /** Published releases newer than this app, with their notes. */
     checkUpdate: () => ipcRenderer.invoke('cellar:update-check'),
     /** Downloads the newest release (installed app only). @returns {Promise<{version?: string, error?: string}>} */

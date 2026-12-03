@@ -1,6 +1,6 @@
 # 界面预览与调试（设计）
 
-> 状态：设计，未实施。对应 [ROADMAP](ROADMAP.md) 阶段 7。
+> 状态：7.1 已实施（正则语义、渲染内核、角色卡「界面预览」页签、调试端口开关），7.2 起为设计。对应 [ROADMAP](ROADMAP.md) 阶段 7。
 > 渲染事实（ST / tt 管线、酒馆助手与小白X 的 iframe 机制、写法规则）见仓库 skill `.agents/skills/card-ui/`。本文只记录 Cellar 怎么实现预览与调试，不重复那些事实。
 
 ## 1. 目标与范围
@@ -83,7 +83,9 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 ### 4.3 iframe
 
-- `sandbox="allow-scripts"`，**不加 `allow-same-origin`**，内容用 `srcdoc`。Studio 运行在 Electron 里，有 preload 接口，卡片代码不能接触宿主。
+- 聊天外壳是独立页面 `studio/render-surface.html`（`studio/src/render/surface.js`），以 `<iframe sandbox="allow-scripts">` 嵌入，**不加 `allow-same-origin`**：它是不透明 origin，拿不到 Studio 的 Cookie，也调不了伴侣程序接口。伴侣程序只给这一页宽松的 CSP（允许内联脚本与外部资源，`frame-ancestors 'self'`），Studio 自身的 CSP 不放宽。srcdoc 会继承父文档的 CSP，所以卡片 iframe 不能直接挂在 Studio 里。
+- Studio 负责格式化（`pipeline.js`），把 HTML 与外壳样式经 `postMessage` 发给外壳；外壳挂载卡片 iframe（`frames.js`），把高度、日志与模拟调用回传。外壳的模块脚本是从不透明 origin 请求的，所以 `/studio/assets/` 下的静态文件带 `Access-Control-Allow-Origin: *`（只是公开的打包代码）。
+- 卡片 iframe 同样是 `sandbox="allow-scripts"`、内容用 `srcdoc`。Studio 运行在 Electron 里，有 preload 接口，卡片代码不能接触宿主。
 - 消息来源用 `event.source` 比对到具体的 iframe（沙箱 iframe 的 origin 是 `"null"`，无法按 origin 校验）。
 - 外壳按所选渲染器模拟：
   - **酒馆助手**：`html, body { margin:0; overflow:hidden; max-width:100% }`；只把 `min-height: …vh` 换成父窗口高度；用 `body.scrollHeight` 作为高度。

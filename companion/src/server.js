@@ -24,6 +24,7 @@ import { OFFLINE_SYNC_MODES, detectTtDataRoot, offlineSyncMode, resolveLocations
 import { OfflineLink } from './taverns/offline.js';
 import { AssetCache } from './assets.js';
 import { previewPrompt } from './preview.js';
+import { readRenderShell } from './render-shell.js';
 
 export const SERVER_NAME = 'TavernCellar';
 export const SERVER_VERSION = '0.3.0';
@@ -44,6 +45,9 @@ const MIME = {
 };
 
 /** Static, read-only files for the Studio page. Returns false when the path is not a Studio path. */
+const STUDIO_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'";
+const RENDER_SURFACE = 'render-surface.html';
+const SURFACE_CSP = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
 async function serveStudio(req, res, pathname, studioDir, extraHeaders = {}) {
     if (pathname === '/' || pathname === '/studio') {
         res.writeHead(302, { Location: STUDIO_PATH });
@@ -71,12 +75,17 @@ async function serveStudio(req, res, pathname, studioDir, extraHeaders = {}) {
     }
     try {
         const body = await readFile(file);
+        // The interface preview's chat surface runs in a sandboxed (opaque-origin) frame and hosts card code: it gets
+        // tavern-like freedom (inline scripts, CDN resources) and is the only page Studio may frame. Its module script
+        // is requested from that opaque origin, so the static bundle allows any origin (it carries no data).
+        const surface = rel === RENDER_SURFACE;
         res.writeHead(200, {
             ...extraHeaders,
             'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
             'Cache-Control': 'no-cache',
             'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'",
+            'Content-Security-Policy': surface ? SURFACE_CSP : STUDIO_CSP,
+            ...(rel.startsWith('assets/') ? { 'Access-Control-Allow-Origin': '*' } : {}),
         });
         res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
@@ -699,6 +708,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
         'POST /api/push': b => engine.pushVersion(b),
         'POST /api/follow': b => engine.follow(b.path, b),
         'POST /api/preview': b => previewPrompt({ targets, workspace: () => engine.ws }, b),
+        'GET /api/render/shell': () => readRenderShell(config.locations),
         'GET /api/lan': () => lanStatus(),
         'POST /api/lan': b => setLan(b),
     };

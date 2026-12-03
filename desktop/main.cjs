@@ -221,6 +221,12 @@ function registerIpc() {
         if (!fromStudio(event) || typeof path !== 'string' || !isAbsolute(path)) return false;
         return (await shell.openPath(path)) === '';
     });
+    // Interface preview's "开发者工具" button (same DevTools as F12; detached so the preview keeps its width).
+    ipcMain.handle('cellar:open-devtools', event => {
+        if (!fromStudio(event)) return false;
+        event.sender.openDevTools({ mode: 'detach' });
+        return true;
+    });
 }
 
 function showWindow() {
@@ -291,6 +297,14 @@ function createTray() {
 if (!app.requestSingleInstanceLock()) {
     app.quit();
 } else {
+    // CDP port for maintainers and agents (docs/ui-preview.md §2): only when explicitly asked for; it has no auth.
+    const debugPort = process.env.CELLAR_DEBUG_PORT;
+    if (debugPort) {
+        if (!/^\d{2,5}$/.test(debugPort)) throw new Error(`CELLAR_DEBUG_PORT must be a port number, got "${debugPort}"`);
+        app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+        app.commandLine.appendSwitch('remote-debugging-port', debugPort);
+        log(`remote debugging on 127.0.0.1:${debugPort}`);
+    }
     app.on('second-instance', showWindow);
     app.on('before-quit', () => { quitting = true; });
     // Close the companion, then exit. app.quit() called again from here is ignored by Electron while this quit

@@ -9,6 +9,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 800
+    chunkSizeWarningLimit: 800,
+    // render-surface.html: the interface preview's sandboxed chat surface (src/render/surface.js, docs/ui-preview.md §4.3)
+    rollupOptions: { input: { main: 'index.html', surface: 'render-surface.html' } }
   }
 });

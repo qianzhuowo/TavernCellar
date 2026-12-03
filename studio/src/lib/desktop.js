@@ -11,7 +11,10 @@ export const desktop = {
   /** Selects the path in the system file manager. @param {string} p @returns {Promise<boolean>} false = not done */
   showInFolder(p) { return callNative('showInFolder', p); },
   /** Opens the file / folder with the system default app. @param {string} p @returns {Promise<boolean>} */
-  openInEditor(p) { return callNative('openInEditor', p); }
+  openInEditor(p) { return callNative('openInEditor', p); },
+  /** Chromium DevTools for the Studio window; absent in a browser (use its own F12). */
+  get devtools() { const n = native(); return !!(n && n.openDevTools); },
+  openDevTools() { const n = native(); return n && n.openDevTools ? n.openDevTools() : Promise.resolve(false); }
 };
 
 /**

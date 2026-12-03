@@ -164,7 +164,9 @@ untagVersion: (name, path) => call('POST', '/api/history/untag', { name, path })
      * long chat, so the client waits a little longer than the companion's own 120 s limit.
      * @param {string} target @param {string} [input] test text, added as the quiet prompt
      */
-    preview: (target, input) => call('POST', '/api/preview', { target, input: input || undefined }, { timeoutMs: 130000 })
+    preview: (target, input) => call('POST', '/api/preview', { target, input: input || undefined }, { timeoutMs: 130000 }),
+  /** Read-only stylesheet of the local SillyTavern for the interface preview: { source: null } when none is found. */
+  renderShell: () => call('GET', '/api/render/shell')
 };
 
 /** Shown when a tavern page stops answering (usually a backgrounded, frozen browser tab). */

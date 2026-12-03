@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>界面预览</title>
+  <!-- Tavern stylesheet (local SillyTavern style.css + custom CSS, or Studio's minimal shell), set by Studio. -->
+  <style id="tavern-css"></style>
+  <!-- Only the chat column, without the rest of the tavern page. -->
+  <style>
+    html, body { height: auto !important; overflow: auto !important; }
+    body { margin: 0; }
+    #chat { position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; width: 100% !important; padding: 0 !important; }
+    .mes { display: block !important; }
+  </style>
+</head>
+<body>
+  <div id="chat"></div>
+  <script type="module" src="/src/render/surface.js"></script>
+</body>
+</html>

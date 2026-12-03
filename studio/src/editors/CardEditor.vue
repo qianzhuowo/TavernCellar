@@ -18,6 +18,7 @@ import AvatarDialog from '../components/AvatarDialog.vue';
 import { avatarBlocked } from '../lib/syncOps.js';
 import LorebookEditor from './LorebookEditor.vue';
 import RegexList from './RegexList.vue';
+import RenderPreview from './RenderPreview.vue';
 import { getField, setField, extraFields } from '../components/card/cardFields.js';
 import { extractedOf } from '../lib/cardParts.js';
 import { api, errorText } from '../api.js';
@@ -128,6 +129,7 @@ const VIEWS = computed(() => [
   { value: 'form', label: '角色' },
   ...(extracted.value.has('character_book') ? [{ value: 'world', label: '世界书' }] : []),
   ...(extracted.value.has('regex') ? [{ value: 'regex', label: '角色正则' }] : []),
+  ...(extracted.value.has('greetings') ? [{ value: 'render', label: '界面预览' }] : []),
   { value: 'files', label: '文件' }
 ]);
 const view = computed(() => {
@@ -293,6 +295,8 @@ onBeforeUnmount(() => { document.removeEventListener('scroll', onScroll, true); 
           <button class="btn" type="button" @click="set('extensions.regex_scripts', [])"><Icon name="plus" size="sm" />添加角色正则</button>
         </div>
       </div>
+      <!-- 界面预览: offline approximate rendering (docs/ui-preview.md §4) -->
+      <RenderPreview v-else-if="view === 'render'" class="ce-pane" :char="name" :first-mes="String(f('first_mes') || '')" :greetings="greetings" :scripts="regexScripts || []" />
       <div v-else class="ce-layout">
       <nav class="ce-outline" aria-label="大纲">
         <div class="ce-outline-h"><Icon name="outline" size="sm" />大纲</div>
