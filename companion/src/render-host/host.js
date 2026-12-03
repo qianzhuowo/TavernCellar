@@ -54,22 +54,35 @@ export class RenderHost {
 
   /**
    * Starts a session for a workspace card and returns the URL that opens it.
-   * @param {{ loc: any, card: any, avatar: Buffer|null, greeting: number, sample?: string, userName?: string, dir: string }} o
-   *   loc: a resolved SillyTavern location (taverns/locations.js); dir: parent folder for session folders
+   * @param {{ loc: any, card: any, avatar: Buffer|null, greeting: number, userName?: string, dir: string,
+   *   renderer: import('./session.js').Renderer, allowExternalMedia: boolean, disabled: string[], studioOrigin: string }} o
+   *   loc: a resolved SillyTavern location (taverns/locations.js); dir: parent folder for session folders;
+   *   studioOrigin: the only page allowed to tell the preview to show a new version of the card (see BRIDGE)
    */
   async open(o) {
     if (o.loc?.host !== 'st' || !o.loc.installDir || !o.loc.userDir || o.loc.error) throw new Error('高保真预览需要一个可用的本机 SillyTavern 位置');
     const stVersion = JSON.parse(await readFile(join(o.loc.installDir, 'package.json'), 'utf8')).version;
     if (!SUPPORTED_ST.test(stVersion)) throw new Error(`高保真预览只支持 SillyTavern 1.15 与 1.19，这里是 ${stVersion}`);
     const lib = await findLib(o.loc.dataRoot);
-    const session = new RenderSession({ ...o, sample: o.sample ?? '', userName: o.userName || 'User', stVersion });
+    const session = new RenderSession({ ...o, userName: o.userName || 'User', stVersion });
     await session.open();
     session.lib = lib;
+    session.studioOrigin = o.studioOrigin;
     await this.closeSession();
     this.session = session;
     await this.listen();
     this.logLine(`render host: session ${session.id} for ${o.loc.label || o.loc.installDir} (SillyTavern ${stVersion})`);
-    return { id: session.id, url: `http://127.0.0.1:${this.port}/?${COOKIE}=${session.token}`, stVersion };
+    return { id: session.id, url: `http://127.0.0.1:${this.port}/?${COOKIE}=${session.token}`, origin: `http://127.0.0.1:${this.port}`, stVersion };
+  }
+
+  /**
+   * Replaces the card of the open session (an edit in Studio). The page then reloads the chat through BRIDGE.
+   * @param {string} id @param {any} card @param {number} greeting
+   */
+  updateSession(id, card, greeting) {
+    const s = this.session;
+    if (!s || s.id !== id) throw new Error('预览已关闭');
+    s.setCard(card, greeting);
   }
 
   /** @param {string} [id] closes only this session when given */
@@ -131,6 +144,11 @@ export class RenderHost {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return plain(res, 405, '');
     if (path === '/lib.js') return sendFile(res, s.lib, headers);
+    if (path === '/' || path === '/index.html') {
+      const html = await readFile(join(s.loc.installDir, 'public', 'index.html'), 'utf8');
+      const boot = `<script>(${BRIDGE.toString()})(${JSON.stringify({ studio: s.studioOrigin, avatar: PREVIEW_AVATAR })});</script>`;
+      return send(res, 200, html.replace(/<head[^>]*>/i, (m) => m + boot), TYPES['.html'], headers);
+    }
     if (path === '/css/user.css' && s.stVersion.startsWith('1.19.')) {
       // 1.19 serves data/_css/user.css in place of the public one when it exists (middleware/userCss.js).
       const custom = join(s.loc.dataRoot, '_css', 'user.css');
@@ -198,6 +216,36 @@ export class RenderHost {
   }
 }
 
+/**
+ * Runs first in the preview page (injected into index.html). When Studio says the card changed, it loads the new
+ * version from the preview server into the frontend's character list and reopens the chat, so the extensions render
+ * it through their usual chat-changed path, without restarting the whole frontend.
+ * Messages from any other window or origin are ignored; the outcome is posted back to Studio.
+ */
+function BRIDGE(o) {
+  window.addEventListener('message', async (e) => {
+    const d = e.data;
+    if (e.origin !== o.studio || e.source !== window.parent || !d || d.cellar !== 'render-host' || d.type !== 'refresh') return;
+    const reply = (ok, error) => window.parent.postMessage({ cellar: 'render-host', type: 'refreshed', seq: d.seq, ok, error }, o.studio);
+    try {
+      const ctx = window.SillyTavern?.getContext?.();
+      if (!ctx) throw new Error('酒馆前端还没有启动完');
+      const i = ctx.characters.findIndex((c) => c.avatar === o.avatar);
+      if (i < 0) throw new Error('预览角色不在角色列表里');
+      const r = await fetch('/api/characters/get', { method: 'POST', headers: { ...ctx.getRequestHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ avatar_url: o.avatar }) });
+      if (!r.ok) throw new Error(`读取角色失败：${r.status}`);
+      const fresh = await r.json();
+      const c = ctx.characters[i];
+      for (const k of Object.keys(c)) delete c[k];
+      Object.assign(c, fresh);
+      await ctx.reloadCurrentChat();
+      reply(true);
+    } catch (error) {
+      reply(false, String(error?.message || error));
+    }
+  });
+}
+
 /** The tavern's built frontend library: data/_webpack/<version or hash>/output/lib.js (webpack.config.js). */
 async function findLib(dataRoot) {
   const root = join(dataRoot, '_webpack');
@@ -254,7 +302,7 @@ async function settingsResponse(s) {
 }
 
 /** /api/extensions/discover (extensions.js): system extensions, the user's (local) and the shared (global) ones. */
-async function discoverExtensions(loc) {
+export async function discoverExtensions(loc) {
   const base = join(loc.installDir, 'public', 'scripts', 'extensions');
   const withManifest = async (dir) => {
     const out = [];
@@ -268,6 +316,12 @@ async function discoverExtensions(loc) {
   const taken = new Set(local.map((e) => e.name));
   const global = (await withManifest(join(base, 'third-party'))).map((n) => ({ type: 'global', name: `third-party/${n}` })).filter((e) => !taken.has(e.name));
   return [...system, ...local, ...global];
+}
+
+/** Extensions switched off in the tavern itself (settings.json extension_settings.disabledExtensions). */
+export async function tavernDisabledExtensions(loc) {
+  const settings = JSON.parse(await readFile(join(loc.userDir, 'settings.json'), 'utf8'));
+  return new Set(settings.extension_settings?.disabledExtensions ?? []);
 }
 
 /** /api/backgrounds/all. The only response whose shape differs between the supported versions. */

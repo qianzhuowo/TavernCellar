@@ -152,6 +152,14 @@ const worldPath = computed(() => item.value?.world?.path || '');
 const regexScripts = computed(() => { const s = f('extensions.regex_scripts'); return Array.isArray(s) ? s : null; });
 const saveState = computed(() => (it.saving.value ? 'saving' : it.dirty.value && !it.externalChange.value ? 'dirty' : 'saved'));
 function regexEdited() { rev.value++; it.touch(); }
+/** Resolves once every edit so far is in the workspace (the high-fidelity preview reads the card from there). */
+async function flushSave() {
+  while (it.dirty.value || it.saving.value) {
+    if (it.error.value) throw new Error(String(it.error.value));
+    if (it.saving.value) await new Promise((r) => setTimeout(r, 30));
+    else await it.save();
+  }
+}
 
 // ---- outline: jump to a part of the card ----
 const bookCount = computed(() => { const e = f('character_book.entries'); return Array.isArray(e) ? e.length : 0; });
@@ -296,7 +304,7 @@ onBeforeUnmount(() => { document.removeEventListener('scroll', onScroll, true); 
         </div>
       </div>
       <!-- 界面预览: offline approximate rendering (docs/ui-preview.md §4) -->
-      <RenderPreview v-else-if="view === 'render'" class="ce-pane" :path="path" :char="name" :first-mes="String(f('first_mes') || '')" :greetings="greetings" :scripts="regexScripts || []" />
+      <RenderPreview v-else-if="view === 'render'" class="ce-pane" :path="path" :char="name" :first-mes="String(f('first_mes') || '')" :greetings="greetings" :scripts="regexScripts || []" :flush="flushSave" @set="set" @regex-edited="regexEdited" />
       <div v-else class="ce-layout">
       <nav class="ce-outline" aria-label="大纲">
         <div class="ce-outline-h"><Icon name="outline" size="sm" />大纲</div>

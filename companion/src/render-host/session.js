@@ -15,15 +15,22 @@ const LOG_LIMIT = 500;
 /** SillyTavern versions whose frontend the preview tavern was checked against (§6.3). */
 export const SUPPORTED_ST = /^1\.(15|19)\./;
 
+/** The two code-block renderers, chosen by the preview's 渲染方式 rather than the extension list. */
+export const RENDERER_EXTENSIONS = { lwb: 'third-party/LittleWhiteBox', jsr: 'third-party/JS-Slash-Runner' };
+/** Never loaded in the preview: it would connect back to the companion from inside the preview. */
+export const SELF_EXTENSION = 'third-party/TavernCellar';
+
 /**
  * @typedef {{ kind: 'unimplemented'|'write', method: string, path: string, at: number }} HostLogEntry
+ * @typedef {'none'|'lwb'|'jsr'} Renderer
  */
 
 export class RenderSession {
   /**
-   * @param {{ loc: any, stVersion: string, card: any, avatar: Buffer|null, greeting: number, sample: string,
-   *   userName: string, dir: string }} o
-   *   greeting: 0 = first_mes, n = alternate_greetings[n-1]; sample: a reply shown after the greeting ('' = none)
+   * @param {{ loc: any, stVersion: string, card: any, avatar: Buffer|null, greeting: number, userName: string, dir: string,
+   *   renderer: Renderer, allowExternalMedia: boolean, disabled: string[] }} o
+   *   greeting: 0 = first_mes, n = alternate_greetings[n-1]; disabled: third-party extensions not to load (besides the
+   *   renderer the preview did not choose and TavernCellar itself)
    */
   constructor(o) {
     this.id = randomBytes(9).toString('base64url');
@@ -32,12 +39,24 @@ export class RenderSession {
     this.stVersion = o.stVersion;
     this.avatar = o.avatar;
     this.dir = join(o.dir, this.id);
-    this.character = previewCharacter(o.card, o.greeting);
-    this.chat = previewChat(this.character, o.greeting, o.sample, o.userName);
+    this.userName = o.userName;
+    this.renderer = o.renderer;
+    this.allowExternalMedia = o.allowExternalMedia;
+    this.disabled = o.disabled;
+    this.setCard(o.card, o.greeting);
     /** @type {HostLogEntry[]} */
     this.log = [];
     /** Files the frontend uploaded (/api/files/upload), served back from /user/files/. @type {Map<string, Buffer>} */
     this.files = new Map();
+  }
+
+  /**
+   * Shows (another version of) the card: the chat starts empty again, so the frontend adds the chosen greeting itself,
+   * with its macros and swipes, as for a new chat.
+   */
+  setCard(card, greeting) {
+    this.character = previewCharacter(card, greeting);
+    this.chat = previewChat(this.character, this.userName);
   }
 
   async open() { await mkdir(this.dir, { recursive: true }); }
@@ -62,12 +81,18 @@ export class RenderSession {
     const power = (settings.power_user ??= {});
     power.auto_load_chat = true;
     power.auto_connect = false;
+    power.forbid_external_media = !this.allowExternalMedia;
     const ext = (settings.extension_settings ??= {});
     // The card's own regex runs only for characters the user allowed; this one is being previewed on purpose.
     ext.character_allowed_regex = [...new Set([...(ext.character_allowed_regex ?? []), PREVIEW_AVATAR])];
-    // TavernCellar itself would connect back to the companion from inside the preview.
+    // The renderer the preview did not choose stays off, as do the extensions the user left out of the preview.
     const disabled = new Set(ext.disabledExtensions ?? []);
-    disabled.add('third-party/TavernCellar');
+    for (const [renderer, name] of Object.entries(RENDERER_EXTENSIONS)) {
+      if (renderer === this.renderer) disabled.delete(name);
+      else disabled.add(name);
+    }
+    for (const name of this.disabled) disabled.add(name);
+    disabled.add(SELF_EXTENSION);
     ext.disabledExtensions = [...disabled];
     return JSON.stringify(settings);
   }
@@ -98,15 +123,10 @@ function previewCharacter(card, greeting) {
 }
 
 /**
- * The chat /api/chats/get returns: [header, ...messages]. Without a sample reply it is empty, and the frontend adds the
- * greeting itself (with its macros and swipes) exactly as for a new chat. With one, the greeting and the reply are
- * stored messages; then only {{char}} and {{user}} are expanded in the greeting.
+ * The chat /api/chats/get returns: [header, ...messages]. It is empty, and the frontend adds the greeting itself (with
+ * its macros and swipes) exactly as for a new chat.
  */
-function previewChat(character, greeting, sample, userName) {
+function previewChat(character, userName) {
   const char = character.data?.name ?? character.name ?? '';
-  const header = { user_name: userName, character_name: char, create_date: character.create_date, chat_metadata: {} };
-  if (!sample) return [header];
-  const expand = (s) => String(s).replace(/\{\{char\}\}/gi, char).replace(/\{\{user\}\}/gi, userName);
-  const message = (mes) => ({ name: char, is_user: false, is_system: false, send_date: character.create_date, mes, extra: {} });
-  return [header, message(expand(character.data.first_mes)), message(sample)];
+  return [{ user_name: userName, character_name: char, create_date: character.create_date, chat_metadata: {} }];
 }

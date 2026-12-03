@@ -3,14 +3,16 @@
 // §5–6; this is our own implementation of the described behaviour, not their code (docs/ui-preview.md §10).
 import { frameBootstrap } from './bootstrap.js';
 
-/** @typedef {'jsr'|'lwb'} Renderer */
+/** @typedef {'none'|'jsr'|'lwb'} Renderer 'none' = the tavern's own display: code blocks stay code blocks */
 export const RENDERERS = [
-  { value: 'jsr', label: '酒馆助手' },
+  { value: 'none', label: '默认' },
   { value: 'lwb', label: '小白X' },
+  { value: 'jsr', label: '酒馆助手' },
 ];
 
 /** Whether the renderer would take over this `<pre>`'s text. */
 export function detects(renderer, code) {
+  if (renderer === 'none') return false;
   if (renderer === 'jsr') return code.includes('html>') || code.includes('<head>') || code.includes('<body');
   const t = code.trim();
   if (!t) return false;

@@ -3,7 +3,7 @@
 // does in a tavern, while nothing in here can reach Studio, its cookie or the companion API.
 // Studio formats messages (pipeline.js) and posts the HTML; this page lays it out and runs the frames (frames.js).
 // Protocol, all messages { cellar: 'surface', type, ... }:
-//   Studio → surface: render { shell, renderer, char, user, floors: [{ floor, name, html, message }] } · probe
+//   Studio → surface: render { shell, renderer, char, user, floors: [{ floor, html, message }] } · probe
 //     shell: { links } the tavern's style.css and enabled extensions' stylesheets (served read-only by the companion)
 //     or { css } Studio's minimal shell; plus customCss, vars (CSS custom properties on :root) and bodyClass (the
 //     tavern's theme settings, theme.js)
@@ -58,8 +58,7 @@ async function render(/** @type {any} */ d) {
     const mes = document.createElement('div');
     mes.className = 'mes';
     mes.setAttribute('mesid', String(f.floor));
-    mes.innerHTML = '<div class="mes_block"><div class="ch_name"><span class="name_text"></span></div><div class="mes_text"></div></div>';
-    /** @type {HTMLElement} */ (mes.querySelector('.name_text')).textContent = String(f.name || '');
+    mes.innerHTML = '<div class="mes_block"><div class="mes_text"></div></div>';
     const text = /** @type {HTMLElement} */ (mes.querySelector('.mes_text'));
     text.innerHTML = String(f.html || '');
     chat.appendChild(mes);

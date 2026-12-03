@@ -221,71 +221,21 @@ function registerIpc() {
         if (!fromStudio(event) || typeof path !== 'string' || !isAbsolute(path)) return false;
         return (await shell.openPath(path)) === '';
     });
-    // Interface preview's "开发者工具" button (same DevTools as F12; detached so the preview keeps its width).
+    // Interface preview's "开发者工具" button (same DevTools as F12), docked so picking an element in the preview keeps
+    // the focus in this window; the DevTools ⋮ menu moves it to the bottom.
     ipcMain.handle('cellar:open-devtools', event => {
         if (!fromStudio(event)) return false;
-        event.sender.openDevTools({ mode: 'detach' });
+        event.sender.openDevTools({ mode: 'right' });
         return true;
     });
-    // High-fidelity interface preview (docs/ui-preview.md §6): resolves when the window closes.
-    ipcMain.handle('cellar:render-host-window', async (event, url, width, height) => {
-        if (!fromStudio(event) || !isRenderHostUrl(url)) return false;
-        await openRenderHostWindow(url, Number(width) || 1280, Number(height) || 900);
+    // High-fidelity preview's 截图: the preview pane's rectangle of the Studio window, to the clipboard.
+    ipcMain.handle('cellar:capture-rect', async (event, rect) => {
+        if (!fromStudio(event)) return false;
+        const r = ['x', 'y', 'width', 'height'].map(k => Math.round(Number(rect?.[k])));
+        if (r.some(n => !Number.isFinite(n)) || r[2] <= 0 || r[3] <= 0) return false;
+        clipboard.writeImage(await event.sender.capturePage({ x: r[0], y: r[1], width: r[2], height: r[3] }));
         return true;
     });
-    ipcMain.handle('cellar:render-host-capture', async event => {
-        if (!fromStudio(event) || !renderHostWin) return false;
-        clipboard.writeImage(await renderHostWin.webContents.capturePage());
-        return true;
-    });
-}
-
-/** The preview tavern runs on its own loopback port, never Studio's (a different origin keeps card code away from the API). */
-function isRenderHostUrl(url) {
-    if (typeof url !== 'string') return false;
-    try {
-        const u = new URL(url);
-        return u.protocol === 'http:' && u.hostname === '127.0.0.1' && !url.startsWith(studioUrl.replace(/\/[^/]*$/, ''));
-    } catch { return false; }
-}
-
-/** @type {BrowserWindow|null} */ let renderHostWin = null;
-/** Title the preview keeps whatever the page sets: it is a real tavern frontend, but nothing it does is saved. */
-const RENDER_HOST_TITLE = '预览：不保存到酒馆';
-
-/**
- * One preview window at a time: a new preview replaces the page of the open one. The page gets no preload and an
- * in-memory session (no `persist:` partition), so its storage disappears with the app and never mixes with Studio's.
- */
-function openRenderHostWindow(url, width, height) {
-    if (renderHostWin) {
-        renderHostWin.setContentSize(width, height);
-        renderHostWin.loadURL(url);
-        renderHostWin.focus();
-        return new Promise(resolve => renderHostWin.once('closed', resolve));
-    }
-    const w = new BrowserWindow({
-        width, height, useContentSize: true, title: RENDER_HOST_TITLE, icon: ICON, backgroundColor: '#17140f', autoHideMenuBar: true,
-        webPreferences: { partition: 'cellar-render-host', contextIsolation: true, nodeIntegration: false, sandbox: true },
-    });
-    renderHostWin = w;
-    const origin = new URL(url).origin;
-    w.on('page-title-updated', event => event.preventDefault());
-    w.webContents.on('will-navigate', (event, target) => {
-        if (target.startsWith(origin)) return;
-        event.preventDefault();
-        if (/^https?:\/\//.test(target)) shell.openExternal(target);
-    });
-    w.webContents.setWindowOpenHandler(({ url: target }) => {
-        if (/^https?:\/\//.test(target) && !target.startsWith(origin)) shell.openExternal(target);
-        return { action: 'deny' };
-    });
-    w.webContents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) w.webContents.toggleDevTools();
-        if (input.type === 'keyDown' && (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r'))) w.webContents.reload();
-    });
-    w.loadURL(url);
-    return new Promise(resolve => w.on('closed', () => { if (renderHostWin === w) renderHostWin = null; resolve(); }));
 }
 
 function showWindow() {

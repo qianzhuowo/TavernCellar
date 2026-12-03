@@ -26,7 +26,8 @@ const toggleTheme = () => app.saveUi({ theme: document.documentElement.dataset.t
 const active = (/** @type {string} */ key) => ui.route.name === key || (key === 'item' && ui.route.name === 'workspace');
 
 function click(/** @type {any} */ a) {
-  if (a.key === ui.route.name ? a.key !== 'item' : a.key === 'item' && ui.route.name === 'workspace') { ui.toggleSide(); return; }
+  // VS Code: the active entry folds / unfolds the side panel; another entry switches page and unfolds it.
+  if (active(a.key)) { ui.toggleSide(); return; }
   if (!ui.side) ui.toggleSide();
   ui.go(a.href);
 }

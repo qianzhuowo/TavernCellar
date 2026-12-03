@@ -26,7 +26,11 @@ import { placeholderPng } from './taverns/png.js';
 import { AssetCache } from './assets.js';
 import { previewPrompt } from './preview.js';
 import { readRenderShell } from './render-shell.js';
-import { RenderHost } from './render-host/host.js';
+import { RenderHost, discoverExtensions, tavernDisabledExtensions } from './render-host/host.js';
+import { RENDERER_EXTENSIONS, SELF_EXTENSION } from './render-host/session.js';
+
+/** 渲染方式 of the interface preview: the tavern's own display, 小白X, 酒馆助手. */
+const PREVIEW_RENDERERS = ['none', 'lwb', 'jsr'];
 import { serveTavernAssets } from './tavern-assets.js';
 
 export const SERVER_NAME = 'TavernCellar';
@@ -48,7 +52,7 @@ const MIME = {
 };
 
 /** Static, read-only files for the Studio page. Returns false when the path is not a Studio path. */
-const STUDIO_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'";
+const STUDIO_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' http://127.0.0.1:*; frame-ancestors 'none'";
 const RENDER_SURFACE = 'render-surface.html';
 const SURFACE_CSP = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
 async function serveStudio(req, res, pathname, studioDir, extraHeaders = {}) {
@@ -636,22 +640,68 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
 
     /**
      * High-fidelity interface preview (docs/ui-preview.md §6): the first usable local SillyTavern shows this workspace
-     * card. @param {{path: string, greeting?: number, sample?: string, userName?: string}} b
+     * card. @param {{path: string, greeting?: number, userName?: string, renderer?: string, allowExternalMedia?: boolean}} b
      */
     async function openRenderHost(b) {
         const item = engine.requireItem(String(b.path ?? ''));
         if (item.kind !== 'character') throw new ProtocolError(ERR.BAD_REQUEST, '高保真预览只支持角色卡');
-        const loc = (await resolveLocations(config.locations ?? [])).find(l => l.host === 'st' && l.installDir && l.userDir && !l.error);
-        if (!loc) throw new ProtocolError(ERR.BAD_REQUEST, '高保真预览需要本机 SillyTavern：请先在设置里填写 SillyTavern 的安装位置');
-        const { data: card } = await engine.withLock(item.path, () => engine.encodeItem(item));
+        if (!PREVIEW_RENDERERS.includes(b.renderer)) throw new ProtocolError(ERR.BAD_REQUEST, `renderer must be one of ${PREVIEW_RENDERERS.join(', ')}`);
+        const loc = await previewTavern();
         return renderHost.open({
-            loc, card,
+            loc,
+            card: await previewCard(item),
             avatar: await previewAvatar(item),
             greeting: Number.isInteger(b.greeting) ? b.greeting : 0,
-            sample: typeof b.sample === 'string' ? b.sample : '',
             userName: typeof b.userName === 'string' ? b.userName : '',
+            renderer: b.renderer,
+            allowExternalMedia: b.allowExternalMedia === true,
+            disabled: (await previewExtensions(loc)).filter(e => !e.enabled).map(e => e.name),
+            studioOrigin: `http://127.0.0.1:${port}`,
             dir: join(workspace.root, '.cellar', 'render-host'),
         });
+    }
+
+    /** Shows the card's current workspace version (an edit in Studio) in the open preview. */
+    async function updateRenderHost(b) {
+        const item = engine.requireItem(String(b.path ?? ''));
+        renderHost.updateSession(String(b.id ?? ''), await previewCard(item), Number.isInteger(b.greeting) ? b.greeting : 0);
+        return {};
+    }
+
+    async function previewCard(item) {
+        return (await engine.withLock(item.path, () => engine.encodeItem(item))).data;
+    }
+
+    async function previewTavern() {
+        const loc = (await resolveLocations(config.locations ?? [])).find(l => l.host === 'st' && l.installDir && l.userDir && !l.error);
+        if (!loc) throw new ProtocolError(ERR.BAD_REQUEST, '高保真预览需要本机 SillyTavern：请先在设置里填写 SillyTavern 的安装位置');
+        return loc;
+    }
+
+    /**
+     * The third-party extensions the preview may load, with the user's choice (config.renderHost.disabled; until the
+     * user chooses, the tavern's own enabled state). The two renderers follow the preview's 渲染方式 instead.
+     */
+    async function previewExtensions(loc) {
+        const own = new Set([...Object.values(RENDERER_EXTENSIONS), SELF_EXTENSION]);
+        const all = (await discoverExtensions(loc)).filter(e => e.name.startsWith('third-party/') && !own.has(e.name));
+        const chosen = Array.isArray(config.renderHost?.disabled) ? new Set(config.renderHost.disabled) : null;
+        const inTavern = chosen ? null : await tavernDisabledExtensions(loc);
+        return all.map(e => ({ name: e.name, enabled: !(chosen ?? inTavern).has(e.name) }));
+    }
+
+    async function renderHostExtensions() {
+        const loc = await previewTavern();
+        return { tavern: loc.installDir, chosen: Array.isArray(config.renderHost?.disabled), extensions: await previewExtensions(loc) };
+    }
+
+    /** @param {{disabled: string[]|null}} b null = follow the tavern again */
+    async function setRenderHostExtensions(b) {
+        const disabled = b?.disabled;
+        if (disabled !== null && !(Array.isArray(disabled) && disabled.every(n => typeof n === 'string'))) throw new ProtocolError(ERR.BAD_REQUEST, 'disabled must be a list of extension names or null');
+        config.renderHost = { ...config.renderHost, disabled };
+        await persistConfig(config);
+        return renderHostExtensions();
     }
 
     /** The card's picture: its pending avatar, else the one in the first tavern it is bound to, else a placeholder. */
@@ -746,6 +796,9 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
         'POST /api/preview': b => previewPrompt({ targets, workspace: () => engine.ws }, b),
         'GET /api/render/shell': () => readRenderShell(config.locations),
         'POST /api/render-host/open': b => openRenderHost(b),
+        'POST /api/render-host/update': b => updateRenderHost(b),
+        'GET /api/render-host/extensions': () => renderHostExtensions(),
+        'PUT /api/render-host/extensions': b => setRenderHostExtensions(b),
         'POST /api/render-host/close': b => renderHost.closeSession(String(b.id ?? '')),
         'POST /api/render-host/log': b => renderHost.readLog(String(b.id ?? '')),
         'GET /api/lan': () => lanStatus(),

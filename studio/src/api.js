@@ -169,12 +169,19 @@ untagVersion: (name, path) => call('POST', '/api/history/untag', { name, path })
   renderShell: () => call('GET', '/api/render/shell'),
   /**
    * High-fidelity preview (docs/ui-preview.md §6): the local SillyTavern's frontend shows this card on its own port.
-   * @param {{path: string, greeting: number, sample?: string, userName?: string}} b @returns {Promise<{id: string, url: string, stVersion: string}>}
+   * @param {{path: string, greeting: number, userName?: string, renderer: string, allowExternalMedia: boolean}} b
+   * @returns {Promise<{id: string, url: string, origin: string, stVersion: string}>}
    */
   renderHostOpen: (b) => call('POST', '/api/render-host/open', b, { timeoutMs: 60000 }),
+  /** Puts the card's current workspace version into the open preview (the page then reloads the chat). */
+  renderHostUpdate: (b) => call('POST', '/api/render-host/update', b),
   renderHostClose: (id) => call('POST', '/api/render-host/close', { id }),
   /** @returns {Promise<{open: boolean, entries: {kind: string, method: string, path: string, at: number}[]}>} */
-  renderHostLog: (id) => call('POST', '/api/render-host/log', { id })
+  renderHostLog: (id) => call('POST', '/api/render-host/log', { id }),
+  /** @returns {Promise<{tavern: string, chosen: boolean, extensions: {name: string, enabled: boolean}[]}>} */
+  renderHostExtensions: () => call('GET', '/api/render-host/extensions'),
+  /** @param {string[]|null} disabled null = follow the tavern */
+  setRenderHostExtensions: (disabled) => call('PUT', '/api/render-host/extensions', { disabled })
 };
 
 /** Shown when a tavern page stops answering (usually a backgrounded, frozen browser tab). */
