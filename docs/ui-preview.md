@@ -187,13 +187,41 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 档 1 保留并作为默认：它秒开，不需要本机 ST，还能看高度曲线和模拟调用。档 2 用来最后确认效果，需要本机 ST。tt 用户同样要有一份 ST 安装，tt 自己的前端不支持。
 
-### 6.3 待确认
+### 6.3 版本与接口
 
-1. 第三方扩展是否全部加载：全部加载最接近真实酒馆，但有的扩展会联网，或调用我们没实现的接口（这些调用只会得到 501）。备选方案是只加载酒馆助手、小白X 与纯样式类扩展。
-2. 预览窗口形式：用 Electron 独立窗口，还是系统浏览器标签。
-3. ST 版本范围：只保证当前本机版本（1.15.x）。接口清单按版本记录；新版本缺少接口时，由 501 日志暴露。
+支持 ST 1.15.0 与 1.19.0，共用一份实现，按安装目录 `package.json` 的版本号区分少数几处。依据是两版源码对照：1.19 只新增路由，不删路由；启动用到的接口只有一处格式不兼容。
 
-档 2 的工作量明显大于档 1，主要风险是接口清单会随 ST 版本变化。
+前端从加载到显示一个聊天所需的接口：
+
+| 接口 | 返回 |
+|---|---|
+| `GET /lib.js` | `data/_webpack/*/output/lib.js`：1.15 的目录名是 webpack 版本，1.19 是哈希且只保留一个。`public/lib.js` 是未构建的入口，不能用 |
+| `GET /csrf-token` | `{token}`，取不到时前端停止启动 |
+| `GET /version` | 真实的 `pkgVersion`。与设置里的版本不同时，前端会去自动更新扩展 |
+| `POST /api/settings/get` | `settings` 是设置副本的原文；在里面写入 `active_character` 和 `power_user.auto_load_chat=true`，前端就会打开这张卡的聊天；关掉 `auto_connect`。另外 `enable_extensions:true`、`enable_accounts:false`，1.19 加 `request_compression:{enabled:false}` |
+| `POST /api/secrets/read` | `{}` |
+| `GET /api/extensions/discover` | `[{type,name}]`，跳过没有 manifest 的目录 |
+| `POST /api/avatars/get`、`/api/groups/all` | 数组 |
+| `POST /api/characters/all`、`/api/characters/get` | 工作区的这张卡 |
+| `POST /api/chats/get` | `[元数据头, ...消息]`，两版格式相同 |
+| `POST /api/backgrounds/all` | **唯一不兼容**：1.15 `images` 是文件名数组，1.19 是 `{filename, isAnimated}` 数组 |
+| `GET /thumbnail` | 直接返回原图 |
+| `/characters/*`、`/User%20Avatars/*`、`/backgrounds/*`、`/user/images/*`、`/user/files/*`、`/assets/*` | 本机用户目录，只读；工作区的卡优先 |
+| `/scripts/extensions/third-party/*` | 顺序同 ST：`public` 静态文件 → 用户的 `extensions` 目录 |
+| `/css/user.css` | 1.19 优先取 `data/_css/user.css` |
+
+其余接口（包括 1.19 的 `backgrounds/folders`、`image-metadata/*`，以及 `chats/recent`、`extensions/version`）返回 501，前端都能容错。酒馆助手和小白X 启动时只额外请求自己的静态文件、`/user/files/LittleWhiteBox_*.json`（不存在时 404 是正常的）和 `extensions/version`。
+
+启动后前端一定会调 `POST /api/settings/save`（防抖保存）和 `POST /api/chats/save`（空聊天里插入开场白）。这两个接口如果返回 501，每次都会弹错；处理方式见 6.4 第 2 条。
+
+### 6.4 已定与待定
+
+- 已定：第三方扩展按本机启用列表全部加载（TavernCellar 自己除外），以便看到最真实的效果。
+- 已定：ST 版本支持 1.15.0 与 1.19.0。
+- 待定 1：预览窗口。建议以 Electron 独立窗口为主，尺寸、截图和日志由 Studio 控制；另加一个「在浏览器中打开」按钮。
+- 待定 2：保存类接口。建议对 `settings/save`、`chats/save` 及其他写接口返回成功，写入临时会话目录，关掉预览后丢弃。预览窗口标题写明「预览：不保存到酒馆」，并把每次写入记进预览日志。
+
+档 2 的工作量明显大于档 1，主要风险是接口清单会随 ST 版本变化；新版本缺少的接口由 501 日志暴露。
 
 ## 7. 正则界面工作流（7.3）
 
