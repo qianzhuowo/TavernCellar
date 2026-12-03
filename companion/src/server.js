@@ -25,6 +25,7 @@ import { OfflineLink } from './taverns/offline.js';
 import { AssetCache } from './assets.js';
 import { previewPrompt } from './preview.js';
 import { readRenderShell } from './render-shell.js';
+import { serveTavernAssets } from './tavern-assets.js';
 
 export const SERVER_NAME = 'TavernCellar';
 export const SERVER_VERSION = '0.3.0';
@@ -729,6 +730,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             // Studio page: static files only; it receives the session cookie, everything it shows comes through the API.
             const cookie = `${SESSION_COOKIE}=${sessionId}; HttpOnly; SameSite=Strict; Path=/`;
             if (await serveStudio(req, res, pathname, studioDir, { 'Set-Cookie': cookie })) return;
+            if (await serveTavernAssets(req, res, pathname, config.locations)) return;
             // Control API: no CORS by design. See authorize().
             authorize(req);
             const path = pathname;

@@ -4,18 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>界面预览</title>
-  <!-- Tavern stylesheet (local SillyTavern style.css + custom CSS, or Studio's minimal shell), set by Studio. -->
+  <!-- Tavern stylesheets: the local SillyTavern's style.css and enabled extensions' stylesheets (linked, so @import
+       and url() resolve) or Studio's minimal shell, then the user's custom CSS. All set by Studio (src/render/surface.js). -->
+  <div id="tavern-links" hidden></div>
   <style id="tavern-css"></style>
-  <!-- Only the chat column, without the rest of the tavern page. -->
+  <style id="tavern-custom"></style>
+  <!-- Only the chat column, without the rest of the tavern page: #sheld keeps the tavern's width rule (--sheldWidth,
+       mobile breakpoints) since the surface's viewport is the simulated window. -->
   <style>
     html, body { height: auto !important; overflow: auto !important; }
     body { margin: 0; }
-    #chat { position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; width: 100% !important; padding: 0 !important; }
+    #sheld { position: relative !important; top: 0 !important; height: auto !important; max-height: none !important; }
+    #chat { position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; }
     .mes { display: block !important; }
   </style>
 </head>
 <body>
-  <div id="chat"></div>
+  <div id="sheld"><div id="chat"></div></div>
   <script type="module" src="/src/render/surface.js"></script>
 </body>
 </html>

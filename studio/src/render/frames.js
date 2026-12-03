@@ -13,24 +13,31 @@ export const RENDERERS = [
 export function detects(renderer, code) {
   if (renderer === 'jsr') return code.includes('html>') || code.includes('<head>') || code.includes('<body');
   const t = code.trim();
-  if (/<!doctype|<html|<script/i.test(t)) return true;
-  if (/^<(div|style|svg|table|button|details|section|main|article|span|p|ul|ol|canvas|form|header|footer|nav|img)\b/i.test(t)) return true;
-  return /^https?:\/\/\S+$/i.test(t) || /<!--\s*xb-src:/i.test(t);
+  if (!t) return false;
+  if (/^https?:\/\/\S+$/i.test(t) || /<!--\s*xb-src:/i.test(t)) return true;
+  const lower = t.toLowerCase();
+  if (lower.includes('<!doctype') || lower.includes('<html') || lower.includes('<script')) return true;
+  return LWB_LEADING.test(t);
+}
+/** 小白X: a block starting (after optional comments) with one of these tags is taken over too. */
+const LWB_LEADING = /^(?:<!--[\s\S]*?-->\s*)*<(?:style|link|meta|svg|iframe|canvas|img|video|audio|picture|div|section|main|article|header|footer|nav|aside|p|span|button|input|textarea|select|label|ul|ol|li|table|thead|tbody|tr|td|th|form|figure|figcaption|details|summary|dialog|h[1-6])\b/i;
+
+/** 酒馆助手 rewrites only min-height viewport units (CSS and inline), to its parent-window height variable. */
+function jsrMinHeight(code) {
+  return code.replace(/min-height\s*:\s*([\d.]+)vh/gi, (_, n) => (Number(n) === 100
+    ? 'min-height: var(--TH-viewport-height)'
+    : `min-height: calc(var(--TH-viewport-height) * ${Number(n) / 100})`));
 }
 
-/** Viewport-unit rewrites each renderer applies before the document runs. */
-function rewriteVh(renderer, code, viewportHeight) {
-  if (renderer === 'jsr') {
-    return code.replace(/min-height\s*:\s*([\d.]+)vh/gi, (_, n) => `min-height: calc(var(--TH-viewport-height) * ${Number(n) / 100})`);
-  }
-  return code
-    .replace(/style\s*=\s*(["'])([^"']*?)\1/gi, (m, q, css) => (/100vh/i.test(css) ? `style=${q}${css.replace(/(?:min-|max-)?height\s*:\s*100vh\s*;?/gi, '')};height:auto;min-height:600px${q}` : m))
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (block) => block.replace(/((?:min-|max-)?height\s*:\s*)[\d.]+vh/gi, '$1auto'));
-}
+const JSR_SHELL = '*,*::before,*::after{box-sizing:border-box}html,body{margin:0!important;padding:0;overflow:hidden!important;max-width:100%!important}';
+/** 小白X's viewport fix, injected into every document; its bootstrap later also rewrites vh in stylesheet rules. */
+const LWB_VH_FIX = 'html,body{height:auto!important;min-height:0!important;max-height:none!important}.profile-container,[style*="100vh"]{height:auto!important;min-height:600px!important}[style*="height:100%"]{height:auto!important;min-height:100%!important}';
 
-const SHELL = {
-  jsr: 'html,body{margin:0!important;padding:0;overflow:hidden!important;max-width:100%!important;box-sizing:border-box}',
-  lwb: 'html,body{height:auto!important;min-height:0!important;max-height:none!important;margin:0;padding:0;overflow:hidden}',
+/** Inline style of the iframe element each renderer creates. */
+const FRAME_STYLE = {
+  // 酒馆助手 sets no height: the frame starts at the UA default (150px) until its script writes one.
+  jsr: 'width:100%;border:0;display:block',
+  lwb: 'width:100%;border:none;background:transparent;overflow:hidden;height:0;margin:0;padding:0;display:block;min-height:50px',
 };
 
 /**
@@ -39,11 +46,19 @@ const SHELL = {
  */
 export function buildSrcdoc(o) {
   const boot = `<script>(${frameBootstrap.toString()})(${JSON.stringify({ id: o.id, renderer: o.renderer, char: o.char, user: o.user, message: o.message }).replace(/</g, '\\u003c')});</script>`;
-  const head = `<meta charset="utf-8"><style>:root{--TH-viewport-height:${o.viewportHeight}px}${SHELL[o.renderer]}</style>${boot}`;
-  const code = rewriteVh(o.renderer, o.code, o.viewportHeight);
-  if (/<head[^>]*>/i.test(code)) return code.replace(/<head[^>]*>/i, (m) => m + head);
-  if (/<html[^>]*>/i.test(code)) return code.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
-  return `<!DOCTYPE html><html><head>${head}</head><body>${code}</body></html>`;
+  if (o.renderer === 'jsr') {
+    // Its own document with the code inside <body>; nested html/head/body tags are dropped by the parser.
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root{--TH-viewport-height:${o.viewportHeight}px}${JSR_SHELL}</style>${boot}</head><body>${jsrMinHeight(o.code)}</body></html>`;
+  }
+  const inject = `<style>${LWB_VH_FIX}</style>${boot}`;
+  const code = o.code;
+  if (code.includes('<html') && code.includes('</html')) {
+    // A full document keeps its own body margin. Without <head>, </head> or <body nothing is injected (as in 小白X).
+    if (code.includes('<head>')) return code.replace('<head>', `<head>${inject}`);
+    if (code.includes('</head>')) return code.replace('</head>', `${inject}</head>`);
+    return code.replace('<body', `<head>${inject}</head><body`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:0;background:transparent}</style>${inject}</head><body>${code}</body></html>`;
 }
 
 /**
@@ -79,7 +94,7 @@ export class FrameHost {
       const el = root.ownerDocument.createElement('iframe');
       el.setAttribute('sandbox', 'allow-scripts');
       el.className = 'cellar-frame';
-      el.style.cssText = 'width:100%;border:0;display:block;height:0';
+      el.style.cssText = FRAME_STYLE[o.renderer];
       el.srcdoc = buildSrcdoc({ ...o, id, code });
       pre.replaceWith(el);
       const state = { id, floor: o.floor, heights: [], logs: [], calls: [], growing: false };

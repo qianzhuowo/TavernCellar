@@ -77,9 +77,16 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 ### 4.2 外壳样式
 
-- 检测到本机 ST 安装时（`companion/src/detect.js`），伴侣程序提供它的 `public/style.css` 和用户当前主题的 `custom_css`，只读。预览套上 `#chat .mes .mes_text` 的结构。
-- 没有检测到时，用内置的最小外壳：只有 `.mes_text` 的段落间距和 `q` 的颜色。界面上标明「未使用酒馆样式」。
-- 宽度可选：手机（390）、PC（约 520，即 1280 窗口下聊天栏的宽度）、宽屏（自定义聊天栏宽度）。
+- 设置里有本机 SillyTavern 位置时，伴侣程序（`companion/src/render-shell.js`）读取：
+  - `public/index.html` 链接的全部样式表（`style.css` 之外还有 `css/mobile-styles.css` 等，窄屏布局在后者里）；
+  - 已启用扩展 manifest 里的 `css`（主题扩展靠它改聊天外观；禁用名单是 `extension_settings.disabledExtensions`）；
+  - 用户的 `power_user`：`custom_css`，以及主题变量、字号、聊天宽度、头像样式等（`studio/src/render/theme.js` 按 `power-user.js` 的写法换算成 CSS 变量和 body 类）。
+  
+  这些文件经只读路由 `/tavern-assets/<位置>/` 提供（`companion/src/tavern-assets.js`，只放行样式、字体、图片），外壳按原路径 `<link>`，`@import` 与 `url()` 照常解析。预览套上 `#sheld > #chat > .mes > .mes_block > .mes_text` 的结构。
+- tt 把前端打包进程序，读不到它的样式；只配置了 tt 时用内置最小外壳。没有本机酒馆时同样用最小外壳：只有 `.mes_text` 的段落间距和 `q` 的颜色。界面上标明样式来源。
+- 宽度是**模拟的酒馆窗口宽度**，不是聊天栏宽度：手机 390、桌面 1280、自定义（上限 3840）。聊天栏宽度由酒馆自己的样式和 `chat_width` 算出，≤1000px 时与 ST 一样占满窗口。
+- 默认渲染器跟随酒馆实际开着的那个：酒馆助手看 `extension_settings.tavern_helper.render.enabled`，小白X 看 `LittleWhiteBox.enabled` 与 `.renderEnabled`。两个都开时提示会重复渲染，都没开时提示代码块在酒馆里显示为原文。
+- 已知不复现：主题扩展用脚本切换的聊天样式（例如 Moonlit Echoes 按 `chat_display` 加的 body 类），预览里会提示。
 
 ### 4.3 iframe
 
@@ -88,8 +95,8 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 - 卡片 iframe 同样是 `sandbox="allow-scripts"`、内容用 `srcdoc`。Studio 运行在 Electron 里，有 preload 接口，卡片代码不能接触宿主。
 - 消息来源用 `event.source` 比对到具体的 iframe（沙箱 iframe 的 origin 是 `"null"`，无法按 origin 校验）。
 - 外壳按所选渲染器模拟：
-  - **酒馆助手**：`html, body { margin:0; overflow:hidden; max-width:100% }`；只把 `min-height: …vh` 换成父窗口高度；用 `body.scrollHeight` 作为高度。
-  - **小白X**：强制 `html, body { height:auto }`；把 vh 高度改成 auto，内联 `100vh` 改成 `min-height:600px`；用 body 子元素的包围盒作为高度。
+  - **酒馆助手**：卡片放进自己的文档 `<body>`；全局 `*,*::before,*::after { box-sizing:border-box }`，`html, body { margin:0; overflow:hidden; max-width:100% }`；只把 `min-height: …vh` 换成父窗口高度；iframe 不设初始高度（浏览器默认 150px），用 `body.scrollHeight` 作为高度。缺了 box-sizing 或从 0 起步，`height:100%` 加内边距的卡片会无限变高，真实酒馆不会。
+  - **小白X**：完整文档（同时含 `<html` 和 `</html`）原样使用，保留 body 默认 margin，样式与脚本依次插在 `<head>` 后、`</head>` 前或 `<body` 前，都没有就不注入；片段包进 margin 为 0 的文档。注入 `html, body { height:auto }` 和 `[style*="100vh"] { height:auto; min-height:600px }`，稍后再把样式表规则里的 vh 高度改成 auto。iframe 带 `min-height:50px`。高度取 body 与可见子元素（跳过没有 `offsetParent` 且不是 fixed 的）的包围盒：`ceil(最大 bottom − min(最小 top, 0))`。
   
   两种算法都照做，是为了在预览里**重现**真实酒馆里的高度循环问题，而不是把问题藏起来。
 - **与真实环境的已知差异**（界面上常驻提示）：

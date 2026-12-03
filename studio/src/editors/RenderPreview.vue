@@ -7,6 +7,7 @@ import Icon from '../components/Icon.vue';
 import Seg from '../components/Seg.vue';
 import Toggle from '../components/Toggle.vue';
 import { formatMessage } from '../render/pipeline.js';
+import { tavernTheme } from '../render/theme.js';
 import { RENDERERS } from '../render/frames.js';
 import { useApp } from '../stores/app.js';
 import { api, errorText } from '../api.js';
@@ -24,8 +25,10 @@ const app = useApp();
 const STORE = 'cellar.renderPreview';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } })();
 const renderer = ref(saved.renderer === 'lwb' ? 'lwb' : 'jsr');
-const width = ref(saved.width || 'pc');
-const customWidth = ref(Number(saved.customWidth) || 760);
+// The surface's viewport is the simulated tavern window, so the tavern's own width rules (--sheldWidth = chat_width
+// vw, the ≤1000px mobile layout) apply as in the tavern.
+const width = ref(saved.width === 'mobile' || saved.width === 'custom' ? saved.width : 'desktop');
+const customWidth = ref(Number(saved.customWidth) || 1600);
 const user = ref(saved.user || 'User');
 const withGlobal = ref(saved.withGlobal !== false);
 const greetingIndex = ref(0);
@@ -34,8 +37,8 @@ watch([renderer, width, customWidth, user, withGlobal], () => {
   localStorage.setItem(STORE, JSON.stringify({ renderer: renderer.value, width: width.value, customWidth: customWidth.value, user: user.value, withGlobal: withGlobal.value }));
 });
 
-const WIDTHS = [{ value: 'mobile', label: '手机 390' }, { value: 'pc', label: 'PC 520' }, { value: 'custom', label: '自定义' }];
-const frameWidth = computed(() => (width.value === 'mobile' ? 390 : width.value === 'pc' ? 520 : Math.max(280, Math.min(2000, customWidth.value || 760))));
+const WIDTHS = [{ value: 'mobile', label: '手机 390' }, { value: 'desktop', label: '桌面 1280' }, { value: 'custom', label: '自定义' }];
+const frameWidth = computed(() => (width.value === 'mobile' ? 390 : width.value === 'desktop' ? 1280 : Math.max(280, Math.min(3840, customWidth.value || 1600))));
 const greetingOptions = computed(() => [
   { value: 0, label: '第一条消息' },
   ...props.greetings.map((_, i) => ({ value: i + 1, label: `其他开场 ${i + 1}` }))
@@ -62,11 +65,23 @@ const globalHash = computed(() => app.items.find((/** @type {any} */ i) => i.pat
 watch([globalPath, withGlobal, globalHash], loadGlobal);
 
 // Tavern stylesheet (read-only, from the local SillyTavern) or the minimal built-in shell.
-const shell = ref(/** @type {{source: string|null, css?: string, customCss?: string}|null} */ (null));
+const shell = ref(/** @type {{source: string|null, base?: string, coreCss?: string[], customCss?: string, power?: any, extensionCss?: string[], renderers?: ('jsr'|'lwb')[]}|null} */ (null));
 const shellError = ref('');
 async function loadShell() {
   try { shell.value = await api.renderShell(); } catch (e) { shell.value = { source: null }; shellError.value = errorText(e); }
+  // Follow the renderer the tavern actually uses; the user can still switch for this session.
+  const active = shell.value?.renderers || [];
+  if (active.length && !active.includes(/** @type {any} */ (renderer.value))) renderer.value = active[0];
 }
+const tavernTheme_ = computed(() => (shell.value?.source ? tavernTheme(shell.value.power) : null));
+const rendererNote = computed(() => {
+  const s = shell.value;
+  if (!s?.source) return '';
+  const names = (s.renderers || []).map((r) => RENDERERS.find((x) => x.value === r)?.label || r);
+  if (!names.length) return '酒馆里没有启用代码块渲染（酒馆助手、小白X 都未启用或关了渲染），代码块在酒馆里会显示为原文。';
+  if (names.length > 1) return `酒馆里 ${names.join('和')} 都开着渲染，同一个代码块可能被渲染两次。`;
+  return `酒馆里由${names[0]}渲染代码块。`;
+});
 const MINIMAL_SHELL = `body{background:#171717;color:rgb(220,220,210);font:15px/1.5 "Noto Sans",sans-serif}
 .mes{padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.06)}.ch_name{font-weight:600;margin-bottom:4px}
 .mes_text p{margin:0 0 10px}.mes_text p:last-child{margin-bottom:0}.mes_text q{color:rgb(225,138,36)}.mes_text q::before,.mes_text q::after{content:''}.mes_text em{color:rgb(145,145,145)}
@@ -86,6 +101,7 @@ function onSurfaceMessage(/** @type {MessageEvent} */ e) {
   const d = e.data;
   if (!surface.value || e.source !== surface.value.contentWindow || !d || d.cellar !== 'surface') return;
   if (d.type === 'ready') { surfaceReady.value = true; render(); }
+  else if (d.type === 'shell') shellError.value = d.ok ? '' : String(d.error || '样式表加载失败');
   else if (d.type === 'states' && Array.isArray(d.states)) frameStates.value = d.states;
 }
 
@@ -103,10 +119,13 @@ function render() {
       return { floor, name: props.char || '角色', html: r.html, message: m.text };
     });
     const s = shell.value;
-    const css = s.source ? `${s.css || ''}\n${s.customCss || ''}` : MINIMAL_SHELL;
+    const theme = tavernTheme_.value;
+    const shellMsg = s.source && theme
+      ? { links: [...(s.coreCss || []), ...(s.extensionCss || [])].map((p) => s.base + p), customCss: s.customCss || '', vars: theme.vars, bodyClass: theme.bodyClass }
+      : { css: MINIMAL_SHELL };
     frameStates.value = [];
     floors.value = info;
-    toSurface('render', { css, renderer: renderer.value, char: props.char, user: user.value, floors: out });
+    toSurface('render', { shell: shellMsg, renderer: renderer.value, char: props.char, user: user.value, floors: out });
   } catch (e) {
     renderError.value = `渲染失败：${errorText(e)}`;
   }
@@ -136,7 +155,7 @@ const unmatchedNote = computed(() => (renderer.value === 'jsr'
     <div class="rp-bar">
       <Seg v-model="renderer" :options="RENDERERS" />
       <Seg v-model="width" :options="WIDTHS" />
-      <input v-if="width === 'custom'" v-model.number="customWidth" class="input num" type="number" min="280" max="2000" title="聊天栏宽度（像素）" />
+      <input v-if="width === 'custom'" v-model.number="customWidth" class="input num" type="number" min="280" max="3840" title="模拟的酒馆窗口宽度（像素）" />
       <label class="rp-field">用户名 <input v-model="user" class="input" /></label>
       <Toggle v-model="withGlobal" label="含全局正则" :disabled="!globalPath" :title="globalPath ? '先跑工作区的全局正则，再跑角色正则（酒馆的顺序）' : '工作区里没有全局正则'" />
       <span class="grow" />
@@ -147,7 +166,7 @@ const unmatchedNote = computed(() => (renderer.value === 'jsr'
       <Icon name="alert" size="sm" />
       近似预览：按酒馆的格式化流程在本地渲染，代码块里的界面运行在隔离的 iframe 中，不能访问父页面；酒馆助手注入的 jQuery / Vue 等库与变量、MVU 接口不提供，相关调用记在下方。最终效果以真实酒馆为准。
       <template v-if="shell && !shell.source"> 未找到本机 SillyTavern，正在使用内置的最小样式。</template>
-      <template v-else-if="shell && shell.source"> 样式来自 {{ shell.source }}。</template>
+      <template v-else-if="shell && shell.source"> 样式与主题来自 {{ shell.source }}（含已启用扩展的样式表）。{{ rendererNote }}<template v-if="tavernTheme_?.unknownChatDisplay"> 聊天样式由主题扩展用脚本切换，预览里可能与酒馆不同。</template></template>
     </div>
     <div v-if="renderError || globalError || shellError" class="banner conflict">{{ renderError || globalError || shellError }}</div>
 

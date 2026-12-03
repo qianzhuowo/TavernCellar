@@ -61,20 +61,40 @@ export function frameBootstrap(cfg) {
     }
   }
 
-  // Height: JSR reads body.scrollHeight; 小白X takes the bottom of body's direct children (fixed ones included).
+  // Height. 酒馆助手: body.scrollHeight. 小白X: the lowest edge among body and its visible direct children, from the
+  // top of the page (body's top margin counts, its bottom margin does not).
   const measure = () => {
     const b = document.body;
     if (!b) return 0;
     if (cfg.renderer === 'jsr') return b.scrollHeight;
-    let bottom = 0;
+    const br = b.getBoundingClientRect();
+    let top = br.top, bottom = br.bottom;
     for (const el of Array.from(b.children)) {
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (!(/** @type {HTMLElement} */ (el)).offsetParent && cs.position !== 'fixed') continue;
       const r = el.getBoundingClientRect();
-      bottom = Math.max(bottom, r.bottom + (parseFloat(cs.marginBottom) || 0));
+      top = Math.min(top, r.top);
+      bottom = Math.max(bottom, r.bottom);
     }
-    return Math.ceil(bottom + window.scrollY);
+    return Math.ceil(bottom - Math.min(top, 0)) || b.scrollHeight;
   };
+  // 小白X also rewrites viewport units in stylesheet rules once the page settled (inline styles are left alone).
+  if (cfg.renderer === 'lwb') {
+    setTimeout(() => {
+      for (const sheet of Array.from(document.styleSheets)) {
+        let rules;
+        try { rules = sheet.cssRules; } catch { continue; }
+        for (const rule of Array.from(rules || [])) {
+          const st = /** @type {CSSStyleRule} */ (rule).style;
+          if (!st) continue;
+          if (/vh/.test(st.height)) st.setProperty('height', 'auto', st.getPropertyPriority('height'));
+          if (/vh/.test(st.minHeight)) st.setProperty('min-height', '0', st.getPropertyPriority('min-height'));
+          if (/vh/.test(st.maxHeight)) st.setProperty('max-height', 'none', st.getPropertyPriority('max-height'));
+        }
+      }
+    }, 50);
+  }
   let last = -1, queued = false;
   const report = (force) => {
     queued = false;
