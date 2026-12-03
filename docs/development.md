@@ -24,6 +24,7 @@ node companion/src/cli.js studio           # 启动伴侣程序并打开 Studio
 - 测试时用隔离的配置目录，不碰日常使用的工作区：`$env:CELLAR_HOME="$PWD\.tmp\<名字>-home"; node companion/src/cli.js serve`。`.tmp/` 已被忽略。
 - 实机测试只使用测试数据（角色 `TavernCellar_Test`、世界书 `TavernCellar_Test_WI`，新建的测试项用 `TavernCellar_` 前缀），测完从酒馆与工作区删除。
 - 新文件使用 LF 换行（`.gitattributes`：`* text=auto eol=lf`）。
+- 界面实测与 agent 调试的端口：打开 Studio 的调试端口用 `$env:CELLAR_DEBUG_PORT=9336`（阶段 7.1 实施前用 `cd desktop; npm start -- --remote-debugging-port=9336`），或者 `cellar serve` 后用 Playwright 打开 `http://127.0.0.1:7349/studio/`。酒馆一侧的方法见 ROADMAP §10 与 `.agents/skills/card-ui/references/debugging.md`；角色卡界面的写法与渲染事实见 `.agents/skills/card-ui/`，预览功能的设计见 [ui-preview.md](ui-preview.md)。
 
 ## 3. 打包与本机安装更新
 

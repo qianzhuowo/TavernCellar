@@ -6,7 +6,7 @@
 
 - 仓库：<https://github.com/qianzhuowo/TavernCellar>（公开，AGPL-3.0）
 - 目标宿主：SillyTavern（下称 ST，源码基线 1.15.0）与 TauriTavern（下称 tt，源码基线 2.4.0）
-- 最后更新：2026-11-01
+- 最后更新：2026-12-02
 
 ---
 
@@ -77,7 +77,7 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 | tt 模拟了 `characters/get|edit|merge-attributes`、`worldinfo/get|edit`、`presets/save` | tt `src/tauri/main/routes/character-routes.js`、`worldinfo-routes.js`、`settings-routes.js` | 同一套 API 调用在 ST、tt 上都能用 |
 | 角色卡数据存在 PNG 的 `chara`（v2）/`ccv3`（v3）文本块中，base64 编码的 JSON；读取时 `ccv3` 优先，写入时两块都写（`ccv3` 只是把同一 JSON 的 `spec` 改为 `chara_card_v3`） | ST `src/character-card-parser.js:15-46` | 离线模式下需要解析 PNG，写回时与酒馆保持同样的双块写法；在线模式下由酒馆 API 返回已解码的 JSON |
 | 正则分全局 / 角色 / 预设三种来源 | ST `public/scripts/extensions/regex/engine.js:113-152` | 编辑器必须按来源分开显示，各自走对应的写入方式 |
-| 提供提示词组装事件与 dryRun 方式的生成 | ST `public/scripts/events.js`（`CHAT_COMPLETION_PROMPT_READY` 等）、`public/script.js:4062` | 编辑后的测试预览只能由页面内插件完成 |
+| 提供提示词组装事件与 dryRun 方式的生成 | ST `public/scripts/events.js`（`CHAT_COMPLETION_PROMPT_READY` 等）、`public/script.js:4062` | 编辑后的提示词预览与真实环境的界面验收只能由页面内插件完成；Studio 的离线界面预览（阶段 7）是按酒馆管线移植的近似结果，不代替实机验收 |
 
 ---
 
@@ -162,6 +162,15 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 - MCP 服务（只开放受控的工具，默认关闭写入权限）。
 - 打包发布（伴侣程序的独立可执行文件或安装包）、插件与伴侣程序分开发布。
 
+### 阶段 7：界面预览与调试 ⬜（设计见 `docs/ui-preview.md`，渲染事实见 `.agents/skills/card-ui/`）
+
+- 7.1 正则语义与酒馆对齐（「试一试」分「写入存档 / 显示 / 发给 AI」三栏）；Studio 内的离线近似预览（档 1：正则 → showdown → DOMPurify 与 style 作用域 → 沙箱 iframe，按所选渲染器模拟高度算法，收集报错，标出高度持续增长）；调试端口开关 `CELLAR_DEBUG_PORT`。
+- 7.2 离线高保真预览（档 2）：伴侣程序只读托管本机酒馆前端与已装的酒馆助手 / 小白X，数据来自工作区快照与回放，未实现的接口返回 501，不读写酒馆数据目录。
+- 7.3 正则界面工作流：角色项的预览样例 `preview/`、替换串提取为 `.replace.html`（codec 升级）、预览页边改边看。
+- 7.4 真实环境验收：Cellar Link `regex.run`（酒馆原生正则）与 `render.preview`（临时容器渲染，不发消息），回传结果、高度、DOM 与报错；用户在设置里打开「允许调试与截图」并给出酒馆的调试端口后，另外提供真实酒馆的截图。
+- 7.5 元素检查：预览里的元素拾取（选择器、盒模型、命中的 CSS 规则、临时样式），桌面版另有「开发者工具」（Electron DevTools）。
+- 7.6 AI 调试工具：把预览、截图、元素检查、日志做成伴侣程序的工具，经阶段 6 的 MCP 提供给外部 agent；不在 Studio 里内置 agent 循环。
+
 ---
 
 ## 6. 伴侣程序预期
@@ -183,6 +192,7 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 - 正则 / 预设（阶段 4）：条目级差异对比，跨预设、跨酒馆对比。
 - 版本：历史时间线、任意两个版本对比、写说明与打标签、按目标同步。
 - 预览（阶段 5）：一键 dryRun，查看最终提示词与触发情况。
+- 界面预览（阶段 7）：不开酒馆预览开场白与正则界面；渲染内核不依赖 Vue，VS Code 扩展嵌入时复用。
 - 编辑器与外部编辑器操作的是同一份工作区文件，两边改动互相可见。
 
 ## 8. VS Code 扩展预期（可选）
@@ -267,3 +277,5 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 | 2026-11-08 | 按项存档与外挂的说明、标签（用户）：仍是一个工作区一个版本库（git 按内容去重，整区快照不占额外空间；每项一个仓库会让角色卡与世界书的联动、推送、恢复、压缩都变成多份），但「记录版本」只存档选中的项，其余修改留在草稿接到新版本之后，取出点随之迁移。版本以编号（哈希）+ 时间识别；说明改存 git notes `refs/notes/cellar`（可改已存档版本的说明，编号不变），标签改为属于一项的 `refs/cellar/tags/<项编号>/<名称>`，启动时把旧的 git 标签迁移过来；取代 2026-11-01 中“用 git 打的标签同样可用”。「记录并打标签」使用输入的说明。版本历史页头改为大白话，各页页头说明占满一行 |
 | 2026-11-29 | 导入文件与局域网连接（用户）：工作区「取出或新建」改称「导入或新建」，分组的「+」常显。新增「导入文件」（拖进窗口或「+」→「导入文件…」，`POST /api/import/files`，命令行 `cellar import <文件...>`）：酒馆的角色卡 PNG / JSON、世界书、预设、正则脚本由伴侣程序识别，角色卡 / 世界书 / 预设与「新建」走同一条路成为未绑定项，正则脚本换新 id 加进工作区唯一的全局正则；导入的 PNG 头像存为项内隐藏的待用头像 `.avatar.png`，第一次发布时经 `item.avatar` 设置后删除（不进内容哈希）；charx、Risu 等格式不支持。原「导入文件夹…」保留，只收 Cellar 格式文件夹。局域网连接（取代原则 7 中“只监听 127.0.0.1”的绝对说法）：设置「允许局域网中的酒馆连接」，默认端口 7350 监听 0.0.0.0、只接受 `/link?key=<连接码>` 的 WebSocket，可换码（断开已连的局域网酒馆）；本机准入规则不变；远程酒馆只在连接时可用，不能离线写入 |
 | 2026-11-10 | 移除与草稿（用户）：「从工作区移除」后，这次移除立即单独存档为「从工作区移除「X」」，其余草稿接在其后，不再作为未存档修改留在草稿（是 2026-11-06“只有记录版本或打标签才产生检查点”的唯一例外）；启动时按同一规则处理旧草稿中的移除（versioning §6.2）。编辑器只在读回该项、确认哈希确实变了时才重新加载（状态可能比自己的写入旧），伴侣程序在项锁内读取；文本框自动增高不再改变滚动位置；其他开场的展开状态不随重新加载重置。酒馆在运行但 Cellar Link 未连接时仍不离线写入（原则 1），提示改为说明怎么做；Cellar Link 静默重试间隔改为 1 分钟（取代 2026-11-07 的 5 分钟） |
+| 2026-12-02 | 界面预览与调试（用户）：新增阶段 7，设计见 `docs/ui-preview.md`。顺序为离线近似预览（档 1）→ 离线高保真（档 2）→ 正则界面工作流 → Cellar Link 真实环境验收。渲染内核放在 Studio（`studio/src/render/`，不依赖 Vue），现在就做，不等 VS Code 扩展；扩展以 Webview 嵌入 Studio 时直接复用。卡片代码只在 `sandbox="allow-scripts"`（不同源）的 iframe 里运行；真实行为只由 Cellar Link 在酒馆页面里产生，工作区修改仍不注入酒馆内存。小白X、酒馆助手、TavernStudio 只借鉴思路不复制代码。调试端口只在 `CELLAR_DEBUG_PORT` 显式打开时启用。桌面壳保留 Electron：伴侣程序是 Node，在 Electron 主进程内运行；界面预览需要与酒馆用户一致的 Chromium 内核和各平台统一的 CDP（Tauri 在 macOS / Linux 用 WebKit） |
+| 2026-12-02 | 界面预览补充（用户）：真实酒馆截图由 Studio 设置「允许调试与截图」（默认关）控制，打开并填了酒馆调试端口才经 CDP 截图，Studio 自己窗口的预览截图始终可用。新增 7.5 元素检查：桌面版「开发者工具」就是 Electron DevTools，预览内另有元素拾取与临时样式，不自动写回源码。新增 7.6 AI 调试工具：不内置 agent 循环（与 TavernStudio 不同），预览 / 截图 / 检查 / 日志做成伴侣程序工具，经阶段 6 的 MCP 提供给外部 agent，写入走工作区文件；`.agents/skills/card-ui/` 作为它们的知识资源。§4 第 80 行改为区分真实验收与离线近似预览 |

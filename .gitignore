@@ -148,3 +148,11 @@ __uninstaller*
 dev-app-update.yml
 /release-notes.md
 /bench-*/
+
+# Interface preview / CDP debugging scratch (stage 7, docs/ui-preview.md): Playwright MCP state and saved logins (may hold
+# tavern cookies or basicAuth), recorded videos and traces, preview sample captures dropped next to the scripts
+.playwright-mcp/
+playwright/.auth/
+playwright/.cache/
+*.webm
+*.trace

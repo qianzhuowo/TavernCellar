@@ -1,0 +1,235 @@
+# 界面预览与调试（设计）
+
+> 状态：设计，未实施。对应 [ROADMAP](ROADMAP.md) 阶段 7。
+> 渲染事实（ST / tt 管线、酒馆助手与小白X 的 iframe 机制、写法规则）见仓库 skill `.agents/skills/card-ui/`。本文只记录 Cellar 怎么实现预览与调试，不重复那些事实。
+
+## 1. 目标与范围
+
+写卡者在 Cellar 里改了角色正则、开场白或界面 HTML 后，**不开酒馆**也能看到这一楼大致会显示成什么样；需要确认时，再到真实酒馆里验收。
+
+| 能力 | 说明 | 阶段 |
+|---|---|---|
+| 正则语义对齐 | Studio「试一试」按酒馆的语义执行正则 | 7.1 |
+| 离线近似预览（档 1） | Studio 内的消息渲染器：正则 → Markdown → 过滤 → 代码块 iframe | 7.1 |
+| 离线高保真预览（档 2） | 伴侣程序托管本机酒馆前端和回放数据，JSR / 小白X 用本机安装的版本 | 7.2 |
+| 正则界面工作流 | 预览样例 + 角色正则 + `.replace.html`，正文不需要常驻 HTML | 7.3 |
+| 真实环境验收 | Cellar Link 在酒馆页面里跑原生正则、渲染临时楼层，回传 DOM 与报错；用户允许时另加真实酒馆截图 | 7.4 |
+| 元素检查 | 预览里类似 F12 的元素拾取与样式查看；桌面版可打开完整的开发者工具 | 7.5 |
+| AI 调试工具 | 预览、截图、元素检查、日志作为工具，经 MCP 提供给外部 agent | 7.6 |
+| 调试通道 | 给维护者和 agent 用的 CDP 端口 | 随 7.1 |
+
+不做：
+- 把工作区里还没同步的修改注入酒馆内存（沿用阶段 5 的决定）；
+- 在 Studio 里同源、无沙箱地运行卡片代码；
+- 全局劫持 `innerHTML` 或 `fetch`；
+- 照搬小白X 助手、卡片工作区那一整套。
+
+## 2. 调试通道
+
+调试端口只在显式开关打开时启用，不写进发布包的默认参数。原因：端口没有鉴权，本机任何进程都能控制页面。
+
+面向用户的开关只有一个：Studio 设置「调试 · 允许调试与截图」，默认关闭。打开后：
+- 设置里可以填每个酒馆的调试端口（只接受 127.0.0.1），并给出对应的启动方法（下表）；伴侣程序用 `/json/version` 确认端口属于该酒馆的页面后才使用，连不上就报错，不退回别的方式；
+- 桌面版下次启动时为 Studio 自己开调试端口（等同 `CELLAR_DEBUG_PORT`），供外部 agent 连接；
+- AI 调试工具（第 9 节）中的截图、元素检查才对外开放。
+
+Studio 窗口内离线预览的截图（`webContents.capturePage()`，只截 Studio 自己的窗口）不需要端口，始终可用。
+
+| 对象 | 方式 |
+|---|---|
+| Cellar Studio（Electron） | 环境变量 `CELLAR_DEBUG_PORT` 存在时，`main.cjs` 在 `app.whenReady()` 之前调用 `app.commandLine.appendSwitch('remote-debugging-port', port)`；或者不改代码，运行 `npm start -- --remote-debugging-port=9336`（`desktop/scripts/start.mjs` 透传参数）。端口不要用 tt 的 9335；启动前从托盘退出，单实例锁会让新进程直接退出 |
+| Studio 网页 | `cellar serve` 后，用 Playwright 的 Chromium 打开 `http://127.0.0.1:7349/studio/`。preload 提供的原生接口（`studio/src/lib/desktop.js` 用到的那些）不可用，相关功能跳过 |
+| ST（浏览器） | `chrome --remote-debugging-port=9222 --user-data-dir=<临时目录>`。不要用无头模式，实测无头加载酒馆会卡死 |
+| tt | `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<端口>`（Windows），或 tt 的 debug 包 `devtools-pilot` 加 `tauri-pilot`（跨平台，可作 MCP）。见 ROADMAP §10 |
+
+连上之后统一用 `chromium.connectOverCDP()` 或自己写的最小 CDP 客户端（skill 的 `references/debugging.md`）截图、执行脚本。
+
+## 3. 组件与代码位置
+
+```
+studio/src/render/            渲染内核：纯 ESM，不依赖 Vue，可在 VS Code Webview 里复用
+  regex.js                    酒馆正则语义（7.1）
+  pipeline.js                 messageFormatting 的移植：正则 → showdown → 过滤 → style 作用域
+  frames.js                   代码块识别（按渲染器）、iframe 构造、按 iframe 记录的状态
+  bootstrap/                  注入 iframe 的脚本：高度上报、报错收集、模拟接口
+studio/src/screens/RenderPreview.vue   预览界面（使用渲染内核）
+companion/src/render-host/    档 2：托管本机酒馆前端、最小接口、回放（7.2）
+src/link/render.js            Cellar Link 的真实环境验收（7.4）
+```
+
+- 渲染内核放在 Studio 里，但**不依赖 Vue 和 Studio 的状态**。界面层只负责输入（样例、正则、渲染器选择）和展示。以后 VS Code 扩展以 Webview 嵌入 Studio 界面（ROADMAP §7），渲染链路不用重写。
+- showdown、DOMPurify 作为 Studio 的依赖打包，版本跟随基线酒馆（ST 1.15.0 用 showdown 2.1、DOMPurify 3.2）。
+- `shared/` 保持零依赖，不放渲染代码。
+
+## 4. 档 1：离线近似预览
+
+### 4.1 管线
+
+按 ST `messageFormatting`（`public/script.js:1644-1803`）的顺序移植。每一步都对应酒馆里的具体代码；版本升级时逐条核对。
+
+1. **显示阶段正则**：在 `placement` 为 AI 输出（2）的脚本里，只执行勾了 `markdownOnly` 的（第 5 节）。角色正则按「全局 → 预设 → 角色」顺序和工作区里的版本一起跑。
+2. **开场白的宏**：只替换 `{{char}}`、`{{user}}` 和常见的 `{{random}}`、`{{roll}}`。其余宏原样保留，并在预览上标出「未展开的宏」。
+3. **auto_fix_generated_markdown**、**引号包 `<q>`**：与酒馆一致，可以在预览设置里关掉，对应用户的酒馆设置。
+4. **showdown**：配置与 ST 相同（`script.js:489-507`）。
+5. **代码里的 `&amp;` 还原**（`script.js:1780-1782`）：这一步必须保留，它决定 iframe 里拿到的文本。
+6. **style 编码 → DOMPurify（`MESSAGE_SANITIZE` 的 hook：类名加 `custom-`、外链媒体）→ style 作用域改写**（`chats.js:536-626`、`1904-2055`）。
+7. **代码块交给渲染器**：用户选「酒馆助手」或「小白X」（不提供「两者都开」）。识别规则按所选渲染器（skill `rendering.md` 第 5、6 节）。
+
+### 4.2 外壳样式
+
+- 检测到本机 ST 安装时（`companion/src/detect.js`），伴侣程序提供它的 `public/style.css` 和用户当前主题的 `custom_css`，只读。预览套上 `#chat .mes .mes_text` 的结构。
+- 没有检测到时，用内置的最小外壳：只有 `.mes_text` 的段落间距和 `q` 的颜色。界面上标明「未使用酒馆样式」。
+- 宽度可选：手机（390）、PC（约 520，即 1280 窗口下聊天栏的宽度）、宽屏（自定义聊天栏宽度）。
+
+### 4.3 iframe
+
+- `sandbox="allow-scripts"`，**不加 `allow-same-origin`**，内容用 `srcdoc`。Studio 运行在 Electron 里，有 preload 接口，卡片代码不能接触宿主。
+- 消息来源用 `event.source` 比对到具体的 iframe（沙箱 iframe 的 origin 是 `"null"`，无法按 origin 校验）。
+- 外壳按所选渲染器模拟：
+  - **酒馆助手**：`html, body { margin:0; overflow:hidden; max-width:100% }`；只把 `min-height: …vh` 换成父窗口高度；用 `body.scrollHeight` 作为高度。
+  - **小白X**：强制 `html, body { height:auto }`；把 vh 高度改成 auto，内联 `100vh` 改成 `min-height:600px`；用 body 子元素的包围盒作为高度。
+  
+  两种算法都照做，是为了在预览里**重现**真实酒馆里的高度循环问题，而不是把问题藏起来。
+- **与真实环境的已知差异**（界面上常驻提示）：
+  - 真实的酒馆助手和小白X 的 iframe 与酒馆同源，可以访问 `window.parent`；预览里不行。挂到父页面的浮层，在预览里会走降级路径。
+  - 酒馆助手注入的 jQuery、Vue、Tailwind 等 CDN 资源，预览不提供。
+  - 依赖变量、MVU、TavernHelper 的卡片只能得到模拟接口（4.5）。
+
+### 4.4 注入脚本（`bootstrap/`，放在 `<head>` 最前面，同步执行）
+
+**高度上报**
+- 用 ResizeObserver 加 load、字体加载完成、transitionend、animationend 触发测量；
+- 变化 ≥ 2px 才 `postMessage({ type: 'height', height })`；
+- 父页面发 `probe` 时强制重测。
+
+父页面**按每个 iframe 分别**记录待更新的高度，在 rAF 里应用。小白X 所有 iframe 共用一份节流状态，多个同时上报时会互相覆盖，不照抄。
+
+父页面还记录每个 iframe 的高度序列。若干秒内持续单调增长时，在这一楼上标「高度在持续增长（可能用了 vh / 100% / fixed）」。这是 skill 里最常见的问题，预览应当直接指出来。
+
+**报错收集**
+- 捕获阶段的 `error` 事件（区分资源加载失败和脚本异常）、`unhandledrejection`、`console.error` / `console.warn`（包装后仍调用原函数）；
+- 只存文本，每个 iframe 最多 200 条、总字符数有上限，超出先进先出；
+- 不触发 getter 或 `toJSON`；Error 取 `stack`；
+- 通过 `postMessage` 发给父页面，在预览下方按楼层显示。
+
+### 4.5 模拟接口
+
+只模拟、不实现：每次调用都记进日志面板（名称、参数、调用栈第一行），返回值明确可识别，不假装成功。
+
+| 渲染器 | 提供 | 返回 |
+|---|---|---|
+| 小白X | `STscript` / `stscript`、`callGenerate` / `CallGenerate`、头像 CSS 变量、`st-context` 消息 | `STscript` 返回空串；`callGenerate` 返回带「[预览：未调用模型]」的固定文本；`st-context` 给出预览用的角色名和用户名 |
+| 酒馆助手 | `SillyTavern.getContext()` 的只读子集（角色名、用户名、当前消息）、TavernHelper 中读取类方法的空实现 | 写入类方法抛出 `PreviewUnsupported` 错误，并记进报错面板 |
+
+依据是两个插件的公开文档和识别规则，不复制它们的源码（第 10 节）。
+
+### 4.6 元素检查（7.5）
+
+目的是像 F12 一样认出页面元素、调样式。分两层，不自己重做一套 DevTools：
+
+- **完整的开发者工具**：桌面版预览页的「开发者工具」按钮（以及 F12）调用 `webContents.openDevTools({ mode: 'detach' })`，就是 Chromium 的 DevTools，元素面板可以直接进入沙箱 iframe。浏览器形态用浏览器自己的 F12。这是本机工具，不涉及端口，不受第 2 节开关限制。
+- **预览内的元素拾取**（给不熟悉 DevTools 的写卡者，也是 AI 工具的数据来源）：
+  - 点「拾取」后，父页面向 iframe 发 `inspect:on`；注入脚本高亮悬停元素，点击后回传：稳定的选择器路径、标签与类名、盒模型（内容 / 内边距 / 边框 / 外边距）、常用的计算样式（display、position、尺寸、字体、颜色、overflow 等），以及**命中的 CSS 规则**（遍历该文档的 `document.styleSheets`，按 `element.matches(selectorText)` 筛选，给出选择器和声明）；
+  - 顶层预览（不在 iframe 里的原生开场白）由 Studio 直接用同一段拾取代码；
+  - 「临时样式」框：输入的 CSS 以 `<style data-cellar-scratch>` 注入当前 iframe，只影响预览；「复制」把它和选择器一起复制出来，写回 `.replace.html` 或开场白由作者自己做（不自动合并到源码，源码里样式可能来自正则替换的任意位置）。重新渲染时清掉。
+  - 拾取结果里的文字内容限长，不返回整页 HTML。
+
+## 5. 正则语义（7.1，档 1 和 7.3 的前提）
+
+现在 `studio/src/editors/RegexList.vue` 的「试一试」与酒馆不一致。改成调用 `render/regex.js`，按 ST `engine.js` 的 `runRegexScript` 实现：
+
+- `findRegex` 用 `regexFromString` 的规则解析（`/…/flags` 与裸字符串的处理和酒馆一致）；
+- `{{match}}` 即 `$0`；`$数字` 和 `$<名字>` 是捕获组，**组不存在时替换成空串**；
+- `trimStrings` 只作用于捕获组内容；
+- 替换后对整段结果做宏替换（与 4.1 第 2 步同一个宏子集）；
+- 按 `placement`、`markdownOnly`、`promptOnly`、`minDepth` / `maxDepth` 筛选脚本。
+
+「试一试」改为显示三栏结果：
+
+| 栏 | 执行哪些脚本 | 对应酒馆的哪个时机 |
+|---|---|---|
+| 写入存档 | 两者都不勾的脚本 | 收到消息时改写存档 |
+| 显示 | `markdownOnly` 的脚本 | 显示时，然后接档 1 渲染 |
+| 发给 AI | `promptOnly` 的脚本 | 拼 prompt 时 |
+
+测试：`node --test` 覆盖上面每一条语义，用例从酒馆源码的行为推出。阶段验收时，再经 7.4 的原生正则执行逐条比对。
+
+## 6. 档 2：离线高保真预览（7.2）
+
+伴侣程序本身是 Node 服务器，所以不需要 TavernStudio 那套 Service Worker 和页内 XHR 补丁：
+
+- **托管前端**：只读托管本机酒馆安装目录的 `public/`，以及本机已安装的 JSR / 小白X（来自 `third-party/`）。
+- **最小接口**：实现启动所需的几个接口（设置、角色列表、单个角色、聊天、世界书、正则）。数据来自**工作区的合成快照**加一组预览样例聊天。**没实现的接口一律返回 501**，不猜测返回值。
+- **回放**：不调用模型。「生成」返回样例里预先写好的回复。
+- **隔离**：档 2 读的是工作区数据，写入只落在 `.cellar/render-host/` 的临时会话目录，**绝不读写酒馆的数据目录**（原则 1、原则 7）。
+- 预览窗口是 Studio 里的一个 BrowserWindow，或者浏览器标签。可以用 `webContents.capturePage()` 截图，没有授权弹窗。
+
+开工前要先核实的风险：
+- ST 的 `/lib.js` 等资源由服务端在启动时构建（webpack），伴侣程序需要复用构建结果或自行构建；
+- 设置里要固定 `tokenizer`、关掉 `auto_connect`；
+- tt 的前端与 ST 有差异（它的 routes 在 WebView 内拦截），先只支持 ST 前端。
+
+工作量明显大于档 1。只有当档 1 无法满足带脚本的卡片时才做。
+
+## 7. 正则界面工作流（7.3）
+
+目标：AI 只输出结构化纯文本，界面完全由角色正则生成，写卡者在 Cellar 里边改边看。
+
+- **预览样例**：角色项目录下的 `preview/*.md`，每个文件是一段「AI 回复原文」。可以另加 `preview/*.json` 指定楼层号、是否为开场白。
+  - 样例**不属于卡片数据**：不进内容哈希、不同步到酒馆，但随版本历史保存。
+  - 开场白和其他开场自动作为样例，不需要复制。
+- **`.replace.html`**：正则的 `replaceString` 整体是 ` ``` ` 包着的 HTML 文档时，提取为 `NN-名.replace.html`，文件里只有 HTML，写回时加回围栏。
+  - 无损往返（原则 5）：围栏前后的确切字符记在正则的 JSON 里。不完全符合「一个围栏包住整段」形态的，仍用 `.replace.txt`。
+  - 这是一次 codec 变更，要升 codec 版本并写迁移。
+- **预览页**：左边选样例和渲染器，右边是 7.1 的渲染结果；保存 `.replace.html`、样例或正则后自动重渲染。高度异常、报错、未展开的宏显示在楼层下方。
+- **省 token 提示**：检测到「显示用正则把代码块换成界面」时，提示可以再加一条 `promptOnly` 正则，把较早楼层的代码块从上下文里删掉，并给出带深度限制的模板。
+
+## 8. 真实环境验收：Cellar Link（7.4）
+
+与阶段 5 的提示词预览同一分工：Studio 管编辑与展示，**真实行为只由页面内的 Cellar Link 产生**，并且只针对酒馆当前的内容（先正常同步，再验收）。
+
+- **`regex.run`**：调用酒馆原生的 `getRegexedString(text, placement, { isMarkdown, isPrompt, depth })`，返回结果。Studio 用它与 `render/regex.js` 逐条比对；不一致时以酒馆为准，并报告差异。
+- **`render.preview`**：在酒馆页面里放一个隐藏的临时容器，结构与 `.mes .mes_text` 相同。写入 `messageFormatting` 的结果，等渲染插件接管。然后采样 iframe 高度若干次、收集 iframe 里的报错（同源，可以直接注入 4.4 的脚本），连同临时容器的 DOM 快照（`outerHTML`，限长）回传给 Studio。**不发消息，不写聊天。**
+  - 截图：页面里的脚本拿不到浏览器截图能力。用户打开「允许调试与截图」并填了该酒馆的调试端口（第 2 节）时，伴侣程序经 CDP 按临时容器的位置截图（`Page.captureScreenshot` 的 `clip`）；没开时只回传 DOM、尺寸与报错，并在结果里注明「无截图」，不拿 html2canvas 之类的重绘结果冒充截图。
+  - 需要先核实：酒馆助手是否会处理不在 `#chat` 里的 `pre`。小白X 导出的 `renderHtmlInIframe` 可以直接渲染任意容器里的 `pre`。不支持的渲染器明确返回 `unsupported`，不退回到别的方式。
+- 能力声明加入 `capabilities`（与 `item.create` 相同的做法），旧版 Cellar Link 不提供时，Studio 隐藏对应按钮。
+
+## 9. AI 调试工具（7.6）
+
+不像 TavernStudio 那样在 Studio 里内置 agent 循环（要管模型、密钥、对话界面，且和用户已有的 Codex / Claude Code / VS Code AI 重复）。而是把预览能力做成伴侣程序的工具，经阶段 6 的 MCP 服务提供给外部 agent；工具先以 HTTP 接口实现（与 Studio 同一条路径），MCP 只是外壳。
+
+| 工具 | 作用 |
+|---|---|
+| `preview.render` | 用指定样例、渲染器、宽度渲染一项，返回各楼层的高度序列、异常标记、报错、未展开的宏 |
+| `preview.capture` | 截 Studio 内的预览；开关打开时也可截真实酒馆（7.4） |
+| `preview.inspect` | 按选择器或坐标返回 4.6 的拾取结果 |
+| `preview.logs` | 读模拟接口调用与报错日志 |
+| `regex.test` | 跑 5 节的三栏结果；连着酒馆时可要求用原生正则（`regex.run`）比对 |
+
+- 写入不另开工具：agent 直接改工作区文件（`.replace.html`、样例、开场白），由现有的外部修改检测触发重渲染，走正常的草稿与同步；MCP 默认只读（ROADMAP 阶段 6）。
+- 知识：`.agents/skills/card-ui/` 就是给这类 agent 的写法与排障指南。MCP 服务把它作为只读资源（`resources`）或提示（`prompts`）提供；skill 里的 CDP 步骤在有了这些工具后改为「优先用工具，工具覆盖不到时再直接连 CDP」。
+- 以后若确实需要内置助手，也只是这组工具的另一个客户端，不另写一套。
+
+## 10. 借鉴来源与许可
+
+| 来源 | 许可 | 借鉴什么 |
+|---|---|---|
+| TavernStudio | AGPL-3.0，README 另写「只用于非商业用途」 | 档 2 的思路（真实前端加内存接口、回放、未实现的接口返回 501）；`fence: html` 提取替换串 |
+| 小白X | Apache-2.0 加额外的署名、开源和商标条款 | 沙箱预览、高度上报协议、报错收集（只存文本、限容量）、识别规则 |
+| 酒馆助手 | PolyForm Noncommercial | 识别规则、外壳样式、vh 处理（按行为描述重写） |
+| SillyTavern | AGPL-3.0 | 管线顺序、正则语义、DOMPurify hook（与本仓库许可相同，可以移植，注明出处） |
+
+前三者**只借鉴思路，自己实现，不复制代码**。
+
+## 11. 阶段拆分与验收
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| 7.1 | 正则语义；渲染内核；档 1 预览页；调试通道开关 | 正则语义单元测试；用 skill 中的几种写法（原生开场白、代码块界面、带 vh 的反例）在三种宽度下与真实酒馆截图对照；反例要能被标出「高度持续增长」 |
+| 7.2 | 档 2 | ST 前端在档 2 中启动，JSR 和小白X 各渲染一张样例卡，高度与真实酒馆一致 |
+| 7.3 | 预览样例；`.replace.html`；预览页的正则工作流 | codec 往返测试；旧工作区迁移；编辑后自动重渲染 |
+| 7.4 | `regex.run`、`render.preview`、调试端口设置与真实酒馆截图 | ST 1.15.0 与 tt 2.4.0 实机；只用 `TavernCellar_` 前缀的测试数据；开关关闭时不连任何端口 |
+| 7.5 | 元素拾取、临时样式、开发者工具按钮 | 拾取结果的命中规则与 DevTools 一致（抽查几个元素） |
+| 7.6 | 预览工具的 HTTP 接口；随阶段 6 接入 MCP | 外部 agent 只用工具完成一次「发现高度循环 → 改文件 → 复测」 |
+
+实机验证结果记在本机的 `*.local.md` 里（不提交）。
