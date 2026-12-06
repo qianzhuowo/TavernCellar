@@ -26,7 +26,9 @@ async function fakeTavern(version) {
 async function openSession(t) {
   const host = new RenderHost();
   const s = await host.open({ loc: t.loc, card: { name: 'C', data: { name: 'C', first_mes: 'hi' } }, avatar: null, greeting: 0, renderer: 'none', allowExternalMedia: false, disabled: [], studioOrigin: 'http://127.0.0.1:1', dir: join(t.root, 'sessions') });
-  const first = await fetch(s.url);
+  const first = await fetch(s.url, { redirect: 'manual' });
+  // The frontend has to run at the bare URL (see RenderHost.handle).
+  assert.equal(first.headers.get('location'), '/');
   const cookie = String(first.headers.get('set-cookie')).split(';')[0];
   const post = (path, body) => fetch(new URL(path, s.url), { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
   return { host, s, post };

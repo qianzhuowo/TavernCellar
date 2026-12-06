@@ -38,38 +38,90 @@ const MODES = [{ value: 'approx', label: '近似预览' }, { value: 'hifi', labe
 const mode = ref(saved.mode === 'hifi' ? 'hifi' : 'approx');
 const renderer = ref(RENDERERS.some((r) => r.value === saved.renderer) ? saved.renderer : 'none');
 // The preview's viewport is the simulated tavern window, so the tavern's own width rules (--sheldWidth = chat_width
-// vw, the ≤1000px mobile layout) apply as in the tavern.
-const width = ref(saved.width === 'mobile' || saved.width === 'custom' ? saved.width : 'desktop');
+// vw, the ≤1000px mobile layout) apply as in the tavern. 'fit' = as wide as the preview pane (like VS Code's preview).
+const width = ref(saved.width === 'mobile' || saved.width === 'custom' ? saved.width : 'fit');
 const customWidth = ref(Number(saved.customWidth) || 1600);
 const user = ref(saved.user || 'User');
 const withGlobal = ref(saved.withGlobal !== false);
 const allowMedia = ref(saved.allowMedia === true);
-watch([mode, renderer, width, customWidth, user, withGlobal, allowMedia], () => {
-  localStorage.setItem(STORE, JSON.stringify({ mode: mode.value, renderer: renderer.value, width: width.value, customWidth: customWidth.value, user: user.value, withGlobal: withGlobal.value, allowMedia: allowMedia.value }));
+// Left pane: width in px (dragged at the divider) and whether it is folded away.
+const editWidth = ref(Number(saved.editWidth) || 420);
+const editOpen = ref(saved.editOpen !== false);
+watch([mode, renderer, width, customWidth, user, withGlobal, allowMedia, editWidth, editOpen], () => {
+  localStorage.setItem(STORE, JSON.stringify({ mode: mode.value, renderer: renderer.value, width: width.value, customWidth: customWidth.value, user: user.value, withGlobal: withGlobal.value, allowMedia: allowMedia.value, editWidth: editWidth.value, editOpen: editOpen.value }));
 });
 
-const WIDTHS = [{ value: 'mobile', label: '手机 390' }, { value: 'desktop', label: '桌面 1280' }, { value: 'custom', label: '自定义' }];
-const frameWidth = computed(() => (width.value === 'mobile' ? 390 : width.value === 'desktop' ? 1280 : Math.max(280, Math.min(3840, customWidth.value || 1600))));
+const WIDTHS = [{ value: 'fit', label: '适应窗口' }, { value: 'mobile', label: '手机 390' }, { value: 'custom', label: '自定义' }];
+const frameStyle = computed(() => (width.value === 'fit' ? { width: '100%' } : { width: (width.value === 'mobile' ? 390 : Math.max(280, Math.min(3840, customWidth.value || 1600))) + 'px' }));
 const MODE_TIP = {
   approx: '近似预览：在 Studio 里按酒馆的格式化流程渲染，秒开，不需要启动酒馆。代码块里的界面运行在隔离的 iframe 中，不能访问父页面；酒馆助手注入的 jQuery / Vue 等库与变量、MVU 接口不提供，相关调用记在左下。最终效果以真实酒馆为准。',
-  hifi: '高保真预览：用本机 SillyTavern 自己的前端和扩展显示这张卡，效果与酒馆一致。不调用模型，什么都不保存到酒馆。加载哪些扩展在「设置 → 高保真预览」里选；第一次打开要等酒馆启动。'
+  hifi: '高保真预览：用本机 SillyTavern 自己的前端和扩展显示这张卡，效果与酒馆一致。不调用模型，什么都不保存到酒馆。加载哪些扩展在旁边的「扩展」里选；第一次打开要等酒馆启动。'
 };
+
+/** Drag at the divider between the edit pane and the preview. */
+function startResize(/** @type {PointerEvent} */ e) {
+  const el = /** @type {HTMLElement} */ (e.currentTarget);
+  el.setPointerCapture(e.pointerId);
+  const x0 = e.clientX;
+  const w0 = editWidth.value;
+  const max = Math.max(320, (el.parentElement?.clientWidth || 1200) - 240);
+  const move = (/** @type {PointerEvent} */ m) => { editWidth.value = Math.round(Math.max(240, Math.min(max, w0 + m.clientX - x0))); };
+  const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); dragging.value = false; };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  dragging.value = true;
+}
+// While dragging, the iframes would swallow the pointer; a cover keeps the events on the divider.
+const dragging = ref(false);
+
+// ---- 高保真预览加载的扩展 (GET/PUT /api/render-host/extensions; docs/ui-preview.md §6) ----
+const extOpen = ref(false);
+const extBtn = ref(/** @type {HTMLElement|null} */ (null));
+const extPanel = ref(/** @type {HTMLElement|null} */ (null));
+/** @type {import('vue').Ref<any>} */
+const hostExt = ref(null);
+const extLabel = (/** @type {string} */ name) => name.replace(/^third-party\//, '');
+async function loadHostExt() {
+  try { hostExt.value = await api.renderHostExtensions(); } catch (e) { hostExt.value = { error: errorText(e) }; }
+}
+let extTimer = 0;
+/** @param {string[]|null} disabled null = follow the tavern */
+async function saveHostExt(disabled) {
+  try { hostExt.value = await api.setRenderHostExtensions(disabled); } catch (e) { useUi().toast(errorText(e), 'alert'); return; }
+  // The open preview loads extensions at start: restart it once the choice settles.
+  clearTimeout(extTimer);
+  if (mode.value === 'hifi') extTimer = window.setTimeout(openHifi, 1200);
+}
+function toggleHostExt(/** @type {string} */ name, /** @type {boolean} */ on) {
+  saveHostExt(hostExt.value.extensions.filter((/** @type {any} */ x) => (x.name === name ? !on : !x.enabled)).map((/** @type {any} */ x) => x.name));
+}
+function onExtDoc(/** @type {MouseEvent} */ e) {
+  const t = /** @type {Node} */ (e.target);
+  if (!extPanel.value?.contains(t) && !extBtn.value?.contains(t)) extOpen.value = false;
+}
+watch(extOpen, (o) => {
+  if (o) { loadHostExt(); document.addEventListener('mousedown', onExtDoc, true); }
+  else document.removeEventListener('mousedown', onExtDoc, true);
+});
 const RENDERER_TIP = '默认：酒馆原生显示，代码块保持为代码块。小白X / 酒馆助手：按该扩展的规则把代码块渲染成界面。高保真预览里只加载所选的那一个渲染扩展。';
 
 // ---- left pane: what is being edited ----
-// 'g0' = first_mes, 'g<n>' = alternate_greetings[n-1], 'r<i>' = character regex script i. The preview shows the
-// selected greeting; while a regex script is edited it keeps showing the greeting chosen last.
-const target = ref('g0');
+// 开场白: greetingIndex 0 = first_mes, n = alternate_greetings[n-1]; 正则: scriptIndex into the character regex. The
+// preview always shows the selected greeting, so editing a regex script shows its effect on that greeting.
+const EDIT_KINDS = [{ value: 'greeting', label: '开场白' }, { value: 'regex', label: '正则' }];
+const editKind = ref('greeting');
 const greetingIndex = ref(0);
-watch(target, (t) => { if (t[0] === 'g') greetingIndex.value = Number(t.slice(1)); });
-const targets = computed(() => [
-  { value: 'g0', label: '第一条消息' },
-  ...props.greetings.map((_, i) => ({ value: 'g' + (i + 1), label: `其他开场 ${i + 1}` })),
-  ...props.scripts.map((s, i) => ({ value: 'r' + i, label: `角色正则：${(/** @type {any} */ (s)).scriptName || '#' + (i + 1)}` }))
+const scriptIndex = ref(0);
+const greetingOptions = computed(() => [
+  { value: 0, label: '第一条消息' },
+  ...props.greetings.map((_, i) => ({ value: i + 1, label: `其他开场 ${i + 1}` }))
 ]);
-watch(targets, (list) => { if (!list.some((o) => o.value === target.value)) target.value = 'g0'; });
+const scriptOptions = computed(() => props.scripts.map((s, i) => ({ value: i, label: (/** @type {any} */ (s)).scriptName || `#${i + 1}` })));
+watch(greetingOptions, (list) => { if (greetingIndex.value >= list.length) greetingIndex.value = 0; });
+watch(scriptOptions, (list) => { if (scriptIndex.value >= list.length) scriptIndex.value = 0; });
 const greetingText = computed(() => (greetingIndex.value === 0 ? props.firstMes : String(props.greetings[greetingIndex.value - 1] ?? '')));
-const editedScript = computed(() => (target.value[0] === 'r' ? /** @type {any} */ (props.scripts[Number(target.value.slice(1))]) || null : null));
+const editedScript = computed(() => (editKind.value === 'regex' ? /** @type {any} */ (props.scripts[scriptIndex.value]) || null : null));
 const editedGreeting = computed({
   get: () => greetingText.value,
   set: (v) => {
@@ -162,7 +214,7 @@ function render() {
 let timer = 0;
 const schedule = () => { clearTimeout(timer); timer = window.setTimeout(render, 250); };
 watch(() => [props.scripts, props.char, greetingText.value, renderer.value, user.value, withGlobal.value, globalScripts.value, allowMedia.value], schedule, { deep: true });
-watch(frameWidth, async () => { await nextTick(); toSurface('probe'); });
+watch(frameStyle, async () => { await nextTick(); toSurface('probe'); });
 
 const lastHeight = (/** @type {any} */ s) => (s.heights.length ? s.heights[s.heights.length - 1].h : 0);
 const unmatchedNote = computed(() => (renderer.value === 'none'
@@ -288,6 +340,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearTimeout(timer);
   clearTimeout(hifiTimer);
+  clearTimeout(extTimer);
+  document.removeEventListener('mousedown', onExtDoc, true);
   window.removeEventListener('message', onSurfaceMessage);
   window.removeEventListener('message', onHifiMessage);
   closeHifi();
@@ -297,8 +351,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="rp">
     <div class="rp-bar">
-      <Seg v-model="mode" :options="MODES" />
-      <span class="rp-tip" :title="MODE_TIP[mode]"><Icon name="info" size="sm" /></span>
+      <button class="btn sm icon" :title="editOpen ? '收起编辑栏' : '展开编辑栏'" @click="editOpen = !editOpen"><Icon name="panelLeft" size="sm" /></button>
       <Seg v-model="renderer" :options="RENDERERS" />
       <span class="rp-tip" :title="RENDERER_TIP"><Icon name="info" size="sm" /></span>
       <Seg v-model="width" :options="WIDTHS" />
@@ -307,6 +360,29 @@ onBeforeUnmount(() => {
       <Toggle v-if="mode === 'approx'" v-model="withGlobal" label="含全局正则" :disabled="!globalPath" :title="globalPath ? '先跑工作区的全局正则，再跑角色正则（酒馆的顺序）' : '工作区里没有全局正则'" />
       <Toggle v-model="allowMedia" label="允许外部媒体" title="显示外链图片、视频与音频（酒馆默认禁止，对应酒馆设置里的「禁止外部媒体」）" />
       <span class="grow" />
+      <Seg v-model="mode" :options="MODES" />
+      <span class="rp-tip" :title="MODE_TIP[mode]"><Icon name="info" size="sm" /></span>
+      <span class="rp-ext">
+        <button ref="extBtn" class="btn sm" :class="{ on: extOpen }" title="高保真预览加载哪些扩展" @click="extOpen = !extOpen"><Icon name="puzzle" size="sm" />扩展</button>
+        <div v-if="extOpen" ref="extPanel" class="rp-ext-panel card">
+          <div class="faint">高保真预览启动本机酒馆前端时加载的扩展；少加载一些启动更快、占用内存更少。小白X / 酒馆助手由「渲染方式」决定，TavernCellar 自己不加载。改动后预览会自动重新加载。</div>
+          <div v-if="!hostExt" class="faint">读取中…</div>
+          <div v-else-if="hostExt.error" class="rp-err">{{ hostExt.error }}</div>
+          <template v-else>
+            <div class="rp-ext-head">
+              <span class="faint">{{ hostExt.chosen ? '已单独选择' : '跟随酒馆里启用的扩展' }}</span>
+              <button v-if="hostExt.chosen" class="btn sm" title="不再单独选择，按酒馆里的启用状态加载" @click="saveHostExt(null)">跟随酒馆</button>
+            </div>
+            <div class="rp-ext-list">
+              <label v-for="x in hostExt.extensions" :key="x.name" class="rp-ext-item" :title="x.name">
+                <input type="checkbox" :checked="x.enabled" @change="toggleHostExt(x.name, /** @type {any} */ ($event.target).checked)" />
+                <span>{{ extLabel(x.name) }}</span>
+              </label>
+              <div v-if="!hostExt.extensions.length" class="faint">没有找到可选的扩展</div>
+            </div>
+          </template>
+        </div>
+      </span>
       <button v-if="mode === 'approx'" class="btn sm" title="重新渲染" @click="render"><Icon name="undo" size="sm" />重新渲染</button>
       <button v-else class="btn sm" :disabled="hifiBusy" title="重新启动预览酒馆" @click="openHifi"><Icon name="undo" size="sm" />重新加载</button>
       <button v-if="desktop.capture" class="btn sm" title="把预览截图复制到剪贴板" @click="capture">截图</button>
@@ -316,19 +392,32 @@ onBeforeUnmount(() => {
     <div v-if="renderError || globalError || shellError || hifiError" class="banner conflict">{{ hifiError || renderError || globalError || shellError }}</div>
 
     <div class="rp-main">
-      <div class="rp-edit">
-        <select v-model="target" class="select">
-          <option v-for="o in targets" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </select>
-        <textarea v-if="!editedScript" v-model="editedGreeting" class="textarea code rp-code" spellcheck="false" />
+      <div v-show="editOpen" class="rp-edit" :style="{ width: editWidth + 'px' }">
+        <div class="rp-edit-head">
+          <Seg v-model="editKind" :options="EDIT_KINDS" />
+          <select v-if="editKind === 'greeting'" v-model.number="greetingIndex" class="select">
+            <option v-for="o in greetingOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+          <select v-else-if="scriptOptions.length" v-model.number="scriptIndex" class="select">
+            <option v-for="o in scriptOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </div>
+        <textarea v-if="editKind === 'greeting'" v-model="editedGreeting" class="textarea code rp-code" spellcheck="false" />
+        <div v-else-if="!editedScript" class="faint">这张卡还没有角色正则，可以在「角色正则」页新建。</div>
         <template v-else>
           <div class="field">
             <label>查找（正则表达式）</label>
             <input class="input code" :value="editedScript.findRegex" spellcheck="false" @input="setScript('findRegex', $event.target.value)" />
           </div>
           <div class="field grow">
-            <label>替换为 <span class="hint">· 预览：{{ targets.find((o) => o.value === 'g' + greetingIndex)?.label }}</span></label>
+            <label>替换为</label>
             <textarea class="textarea code rp-code" :value="editedScript.replaceString" spellcheck="false" @input="setScript('replaceString', $event.target.value)" />
+          </div>
+          <div class="field">
+            <label>预览的开场白</label>
+            <select v-model.number="greetingIndex" class="select">
+              <option v-for="o in greetingOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
           </div>
         </template>
 
@@ -356,9 +445,11 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </div>
-      <div ref="stage" class="rp-stage">
-        <iframe v-show="mode === 'approx'" ref="surface" class="rp-surface" :style="{ width: frameWidth + 'px' }" :src="SURFACE_URL" sandbox="allow-scripts" title="界面预览" />
-        <iframe v-if="mode === 'hifi' && hifi" :key="hifi.id" ref="hifiFrame" class="rp-surface" :style="{ width: frameWidth + 'px' }" :src="hifi.url" title="高保真预览" />
+      <div v-show="editOpen" class="rp-split" title="拖动调整宽度，双击恢复" @pointerdown.prevent="startResize" @dblclick="editWidth = 420" />
+      <div ref="stage" class="rp-stage" :class="{ fit: width === 'fit' }">
+        <iframe v-show="mode === 'approx'" ref="surface" class="rp-surface" :style="frameStyle" :src="SURFACE_URL" sandbox="allow-scripts" title="界面预览" />
+        <iframe v-if="mode === 'hifi' && hifi" :key="hifi.id" ref="hifiFrame" class="rp-surface" :style="frameStyle" :src="hifi.url" title="高保真预览" />
+        <div v-if="dragging" class="rp-cover" />
       </div>
     </div>
   </div>
@@ -370,15 +461,32 @@ onBeforeUnmount(() => {
 .rp-tip { display: inline-flex; color: var(--fg-3, inherit); cursor: help; margin-left: -4px; }
 .rp-field { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
 .rp-field .input { width: 110px; }
-.rp-main { flex: 1; display: flex; min-height: 0; }
-.rp-edit { width: 42%; min-width: 320px; max-width: 720px; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-right: 1px solid var(--line); min-height: 0; }
+.rp-main { flex: 1; display: flex; min-height: 0; position: relative; }
+.rp-edit { min-width: 240px; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); min-height: 0; }
+.rp-edit-head { display: flex; gap: var(--sp-2); align-items: center; }
+.rp-edit-head .select { flex: 1; min-width: 0; }
+.rp-split { flex: none; width: 5px; cursor: col-resize; border-left: 1px solid var(--line); margin-right: -4px; z-index: 1; touch-action: none; }
+.rp-split:hover { background: var(--accent-soft, rgba(127,127,255,.25)); }
+.rp-cover { position: absolute; inset: 0; cursor: col-resize; }
+.rp-ext { position: relative; display: inline-flex; }
+.rp-ext .btn.on { background: var(--bg-3); }
+.rp-ext-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 340px; max-height: 60vh; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); font-size: var(--fs-sm); box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,.35)); }
+.rp-ext-panel > .faint { font-size: var(--fs-xs); line-height: 1.5; }
+.rp-ext-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.rp-ext-list { overflow: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.rp-ext-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; min-width: 0; }
+.rp-ext-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-edit .field.grow { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .rp-code { flex: 1; min-height: 160px; resize: none; }
 .rp-diag { display: flex; flex-direction: column; gap: var(--sp-1, 4px); font-size: var(--fs-xs); max-height: 35%; overflow: auto; flex: none; }
 .rp-frame { display: flex; flex-direction: column; gap: 2px; padding-left: var(--sp-2); border-left: 2px solid var(--line); word-break: break-word; }
 .rp-warn { color: var(--st-dirty, #d9a441); display: flex; gap: 4px; align-items: center; }
 .rp-err { color: var(--st-conflict); }
-.rp-stage { flex: 1; min-width: 0; overflow: auto; display: flex; justify-content: center; background: var(--bg-3); padding: var(--sp-3); }
+.rp-stage { flex: 1; min-width: 0; overflow: auto; display: flex; background: var(--bg-3); padding: var(--sp-3); }
+/* Fixed widths wider than the pane scroll; margin auto centres narrower ones without cutting off the left edge. */
+.rp-stage > .rp-surface { margin: 0 auto; }
+.rp-stage.fit { padding: 0; overflow: hidden; }
+.rp-stage.fit > .rp-surface { border: 0; }
 .rp-surface { height: 100%; min-height: 400px; border: 1px solid var(--line); background: #171717; flex: none; }
 .grow { flex: 1; }
 </style>

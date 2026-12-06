@@ -64,9 +64,6 @@
 .set-label .faint { font-size: var(--fs-xs); margin-top: 3px; line-height: 1.5; }
 .set-ctl { flex: 1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .set-sample { font-family: var(--font-body); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.set-exts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px var(--sp-3); padding: 0 0 var(--sp-3); }
-.set-ext { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); min-width: 0; }
-.set-ext span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-keys { margin: 0; grid-template-columns: max-content 1fr; row-gap: 6px; }
 .set-keys dt { white-space: nowrap; }
 .set-keys dd { text-align: left; color: var(--text-2); }

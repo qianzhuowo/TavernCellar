@@ -132,9 +132,16 @@ export class RenderHost {
     if (!s) return plain(res, 410, '预览已关闭');
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const headers = {};
-    // The window opens /?cellar_preview=<token>; the cookie then admits the page's own requests.
-    if (url.searchParams.get(COOKIE) === s.token) headers['Set-Cookie'] = `${COOKIE}=${s.token}; HttpOnly; SameSite=Strict; Path=/`;
-    else if (cookie(req.headers.cookie, COOKIE) !== s.token) return plain(res, 403, '预览会话无效');
+    // The preview opens /?cellar_preview=<token>: the cookie then admits the page's own requests, and the page is sent
+    // on to the bare URL. The frontend must run at a URL without a query, as in the tavern: with <base href="/">,
+    // jQuery UI tabs take an anchor like #bg_chat_tab for a remote tab when the page URL differs from "/", and load
+    // the whole page into the panel again (the preview then flashes and runs everything twice).
+    if (url.searchParams.get(COOKIE) === s.token) {
+      url.searchParams.delete(COOKIE);
+      res.writeHead(303, { 'Set-Cookie': `${COOKIE}=${s.token}; HttpOnly; SameSite=Strict; Path=/`, Location: url.pathname + url.search, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    if (cookie(req.headers.cookie, COOKIE) !== s.token) return plain(res, 403, '预览会话无效');
     let path;
     try { path = decodeURIComponent(url.pathname); } catch { return plain(res, 400, 'Bad path'); }
     if (path.includes('\0')) return plain(res, 400, 'Bad path');

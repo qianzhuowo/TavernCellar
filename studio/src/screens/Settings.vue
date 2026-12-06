@@ -105,22 +105,6 @@ const newLanKey = () => setLan({ newKey: true }, '已换新连接码，局域网
 const copyLan = async (/** @type {string} */ url) => { await copyText(url); ui.toast('已复制地址', 'copy'); };
 onMounted(loadLan);
 
-// ---- 高保真预览加载的扩展 (GET/PUT /api/render-host/extensions; docs/ui-preview.md §6) ----
-/** @type {import('vue').Ref<any>} */
-const hostExt = ref(null);
-async function loadHostExt() {
-  try { hostExt.value = await api.renderHostExtensions(); } catch (e) { hostExt.value = { error: errorText(e) }; }
-}
-/** @param {string[]|null} disabled null = follow the tavern */
-async function saveHostExt(disabled) {
-  try { hostExt.value = await api.setRenderHostExtensions(disabled); } catch (e) { ui.toast(errorText(e), 'alert'); }
-}
-function toggleHostExt(/** @type {string} */ name, /** @type {boolean} */ on) {
-  const off = hostExt.value.extensions.filter((/** @type {any} */ x) => (x.name === name ? !on : !x.enabled)).map((/** @type {any} */ x) => x.name);
-  saveHostExt(off);
-}
-onMounted(loadHostExt);
-
 // ---- 检查更新 (desktop shell only; published releases only) ----
 /** @type {import('vue').Ref<any>} */
 const upd = ref(null);
@@ -344,30 +328,6 @@ const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString
             <option v-for="n in KEEP_DAYS" :key="n" :value="n">{{ n }} 天</option>
           </select>
         </div>
-      </div>
-    </section>
-
-    <section id="set-preview" class="set-sec card">
-      <h3><Icon name="eye" />高保真预览</h3>
-      <div class="set-row">
-        <div class="set-label">
-          <div>加载的扩展</div>
-          <div class="faint">
-            高保真预览启动本机酒馆前端时加载哪些扩展；少加载一些启动更快、占用内存更少。小白X / 酒馆助手由预览里的「渲染方式」决定，TavernCellar 自己不加载。重新加载预览后生效。
-            <template v-if="hostExt?.error"><br />{{ hostExt.error }}</template>
-            <template v-else-if="hostExt && !hostExt.chosen"><br />当前跟随 {{ hostExt.tavern }} 里启用的扩展。</template>
-          </div>
-        </div>
-        <div class="set-ctl">
-          <button v-if="hostExt?.chosen" class="btn sm" title="不再单独选择，按酒馆里的启用状态加载" @click="saveHostExt(null)">跟随酒馆</button>
-        </div>
-      </div>
-      <div v-if="hostExt?.extensions" class="set-exts">
-        <label v-for="x in hostExt.extensions" :key="x.name" class="set-ext">
-          <input type="checkbox" :checked="x.enabled" @change="toggleHostExt(x.name, /** @type {any} */ ($event.target).checked)" />
-          <span class="mono">{{ x.name }}</span>
-        </label>
-        <div v-if="!hostExt.extensions.length" class="faint">没有找到可选的扩展</div>
       </div>
     </section>
 
