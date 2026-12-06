@@ -79,7 +79,7 @@ https://github.com/qianzhuowo/TavernCellar.git
 ## 开发者
 
 - [开发与发布流程](docs/development.md)
-- [开发路线](docs/ROADMAP.md) · [架构](docs/architecture.md) · [连接协议](docs/protocol.md) · [工作区格式](docs/workspace-format.md) · [版本管理](docs/versioning.md)
+- [开发路线](docs/ROADMAP.md) · [架构](docs/architecture.md) · [连接协议](docs/protocol.md) · [工作区格式](docs/workspace-format.md) · [版本管理](docs/versioning.md) · [AI 工具（MCP，设计）](docs/mcp.md)
 
 ## 许可证
 

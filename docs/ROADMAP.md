@@ -31,7 +31,7 @@ TavernCellar（酒窖）是给 ST / tt 写卡用的**本地工作区 + 同步桥
 | 伴侣程序 | **TavernCellar**（命令 `cellar`） | Node 本地程序（`companion/`） | WebSocket 服务、工作区管理、卡片 ⇄ 文件的拆分与合并、文件监视、版本管理、冲突比较；酒馆未运行时可离线读写数据文件 |
 | 专业编辑器 | **Cellar Studio** | Electron 桌面应用（同一套网页界面也可在浏览器中打开） | 可视化编辑角色、世界书条目、正则、预设；版本历史与差异对比；同步控制面板 |
 | VS Code 扩展 | **TavernCellar for VS Code**（可选） | VS Code 扩展（后期） | 在 VS Code 里提供资料树、同步按钮、差异对比、冲突合并 |
-| MCP 服务 | （可选） | 伴侣程序附带的 MCP Server（后期） | 让 tt 内置 Agent、VS Code 中的 AI 等通过工具协助写卡 |
+| MCP 服务 | `cellar mcp` | 伴侣程序附带的 MCP Server（stdio，设计见 `docs/mcp.md`） | 让 VS Code 中的 AI、tt 内置 Agent 等通过工具查阅写法、改工作区草稿、试正则、看界面预览 |
 
 关系图：
 
@@ -156,10 +156,13 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 - ✅ Studio 预览页（§4.8）：「同步 N 项并预览」一键重新预览；触发条目可跳到世界书编辑器，编辑器标出上次触发的条目。
 - 未做：群聊预览；把工作区未同步的修改临时注入酒馆内存做预览（按决策不做，见决策记录）。
 
-### 阶段 6：周边集成（可选） ⬜
+### 阶段 6：周边集成 ⬜
 
-- VS Code 扩展。
-- MCP 服务（只开放受控的工具，默认关闭写入权限）。
+- MCP 服务（设计见 `docs/mcp.md`，先于 VS Code 扩展）：
+  - M1 `cellar mcp` 与知识库：card-ui 迁入 `companion/knowledge/`，新写人物资料、世界书等写法指南，`docs_index` / `docs_read` 按需查阅；工作区读工具。
+  - M2 写工具（只写工作区草稿，可撤回、可存档；不能同步到酒馆）、写入开关、`regex_test`、历史工具。
+  - M3 界面预览工具（即 7.6，由打开的 Cellar Studio 渲染，近似 / 高保真可选）与截图。
+- VS Code 扩展（§8，在 MCP 之后）。
 - 打包发布（伴侣程序的独立可执行文件或安装包）、插件与伴侣程序分开发布。
 
 ### 阶段 7：界面预览与调试 ⬜（设计见 `docs/ui-preview.md`，渲染事实见 `.agents/skills/card-ui/`）
@@ -169,7 +172,7 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 - 7.3 正则界面工作流：角色项的预览样例 `preview/`、替换串提取为 `.replace.html`（codec 升级）、预览页边改边看。
 - 7.4 真实环境验收：Cellar Link `regex.run`（酒馆原生正则）与 `render.preview`（临时容器渲染，不发消息），回传结果、高度、DOM 与报错；用户在设置里打开「允许调试与截图」并给出酒馆的调试端口后，另外提供真实酒馆的截图。
 - 7.5 元素检查：预览里的元素拾取（选择器、盒模型、命中的 CSS 规则、临时样式），桌面版另有「开发者工具」（Electron DevTools）。
-- 7.6 AI 调试工具：把预览、截图、元素检查、日志做成伴侣程序的工具，经阶段 6 的 MCP 提供给外部 agent；不在 Studio 里内置 agent 循环。
+- 7.6 AI 调试工具：把预览、截图、元素检查、日志做成伴侣程序的工具，经阶段 6 的 MCP 提供给外部 agent（`docs/mcp.md` §5.4）；不在 Studio 里内置 agent 循环。
 
 ---
 
@@ -279,3 +282,4 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 | 2026-11-10 | 移除与草稿（用户）：「从工作区移除」后，这次移除立即单独存档为「从工作区移除「X」」，其余草稿接在其后，不再作为未存档修改留在草稿（是 2026-11-06“只有记录版本或打标签才产生检查点”的唯一例外）；启动时按同一规则处理旧草稿中的移除（versioning §6.2）。编辑器只在读回该项、确认哈希确实变了时才重新加载（状态可能比自己的写入旧），伴侣程序在项锁内读取；文本框自动增高不再改变滚动位置；其他开场的展开状态不随重新加载重置。酒馆在运行但 Cellar Link 未连接时仍不离线写入（原则 1），提示改为说明怎么做；Cellar Link 静默重试间隔改为 1 分钟（取代 2026-11-07 的 5 分钟） |
 | 2026-12-02 | 界面预览与调试（用户）：新增阶段 7，设计见 `docs/ui-preview.md`。顺序为离线近似预览（档 1）→ 离线高保真（档 2）→ 正则界面工作流 → Cellar Link 真实环境验收。渲染内核放在 Studio（`studio/src/render/`，不依赖 Vue），现在就做，不等 VS Code 扩展；扩展以 Webview 嵌入 Studio 时直接复用。卡片代码只在 `sandbox="allow-scripts"`（不同源）的 iframe 里运行；真实行为只由 Cellar Link 在酒馆页面里产生，工作区修改仍不注入酒馆内存。小白X、酒馆助手、TavernStudio 只借鉴思路不复制代码。调试端口只在 `CELLAR_DEBUG_PORT` 显式打开时启用。桌面壳保留 Electron：伴侣程序是 Node，在 Electron 主进程内运行；界面预览需要与酒馆用户一致的 Chromium 内核和各平台统一的 CDP（Tauri 在 macOS / Linux 用 WebKit） |
 | 2026-12-02 | 界面预览补充（用户）：真实酒馆截图由 Studio 设置「允许调试与截图」（默认关）控制，打开并填了酒馆调试端口才经 CDP 截图，Studio 自己窗口的预览截图始终可用。新增 7.5 元素检查：桌面版「开发者工具」就是 Electron DevTools，预览内另有元素拾取与临时样式，不自动写回源码。新增 7.6 AI 调试工具：不内置 agent 循环（与 TavernStudio 不同），预览 / 截图 / 检查 / 日志做成伴侣程序工具，经阶段 6 的 MCP 提供给外部 agent，写入走工作区文件；`.agents/skills/card-ui/` 作为它们的知识资源。§4 第 80 行改为区分真实验收与离线近似预览 |
+| 2026-12-03 | AI 工具（用户）：先做 MCP 服务，VS Code 扩展放后。设计见 `docs/mcp.md`。`cellar mcp` 是 stdio 薄客户端，经内部令牌调 HTTP 控制接口（伴侣程序重启不断连）。首个客户端 LimCode test 只用 tools，所以知识库经 `docs_index` / `docs_read` 按需查阅，不用 resources / prompts；card-ui 参考文档迁入 `companion/knowledge/`，与新写的人物资料、世界书指南放在一起，只有一份。AI 可以改工作区草稿（默认允许，可在 Studio 设置关闭，可撤回、可存档），不能同步、推送、发布到酒馆（取代阶段 6 原写的“默认关闭写入”）。界面预览工具由打开的 Cellar Studio 执行（方案 A，近似 / 高保真可选），以后再加无界面浏览器（方案 B）。`regex_test` 的正则语义迁到 shared/regex.js（新文件） |

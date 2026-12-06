@@ -257,16 +257,12 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 不像 TavernStudio 那样在 Studio 里内置 agent 循环（要管模型、密钥、对话界面，且和用户已有的 Codex / Claude Code / VS Code AI 重复）。而是把预览能力做成伴侣程序的工具，经阶段 6 的 MCP 服务提供给外部 agent；工具先以 HTTP 接口实现（与 Studio 同一条路径），MCP 只是外壳。
 
-| 工具 | 作用 |
-|---|---|
-| `preview.render` | 用指定样例、渲染器、宽度渲染一项，返回各楼层的高度序列、异常标记、报错、未展开的宏 |
-| `preview.capture` | 截 Studio 内的预览；开关打开时也可截真实酒馆（7.4） |
-| `preview.inspect` | 按选择器或坐标返回 4.6 的拾取结果 |
-| `preview.logs` | 读模拟接口调用与报错日志 |
-| `regex.test` | 跑 5 节的三栏结果；连着酒馆时可要求用原生正则（`regex.run`）比对 |
+工具清单、知识库、写入权限与预览的执行方式（由打开的 Cellar Studio 渲染）见 [mcp.md](mcp.md)。要点：
 
-- 写入不另开工具：agent 直接改工作区文件（`.replace.html`、样例、开场白），由现有的外部修改检测触发重渲染，走正常的草稿与同步；MCP 默认只读（ROADMAP 阶段 6）。
-- 知识：`.agents/skills/card-ui/` 就是给这类 agent 的写法与排障指南。MCP 服务把它作为只读资源（`resources`）或提示（`prompts`）提供；skill 里的 CDP 步骤在有了这些工具后改为「优先用工具，工具覆盖不到时再直接连 CDP」。
+- 预览类工具 `preview_render` / `preview_capture` / `preview_logs` 由 Studio 自己的界面预览执行（近似或高保真可选），结果与用户手动操作一致；`preview_inspect` 随 7.5 的元素拾取再加；真实酒馆的截图随 7.4。
+- `regex_test` 跑第 5 节的三栏结果，正则语义迁到 shared/regex.js（新文件），不依赖 Studio 打开。
+- 写入走伴侣程序已有的文件与条目接口，只到工作区草稿（可撤回、可存档），由现有的外部修改检测触发重渲染；同步到酒馆仍由用户做。
+- 知识：card-ui 的参考文档迁入伴侣程序的知识库 `companion/knowledge/card-ui/`，与人物资料、世界书的写法指南放在一起，经 `docs_index` / `docs_read` 按需查阅（首个客户端不读 MCP 的 resources / prompts）。skill 里的 CDP 步骤在有了这些工具后改为「优先用工具，工具覆盖不到时再直接连 CDP」。
 - 以后若确实需要内置助手，也只是这组工具的另一个客户端，不另写一套。
 
 ## 10. 借鉴来源与许可
@@ -289,6 +285,6 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 | 7.3 | 预览样例；`.replace.html`；预览页的正则工作流 | codec 往返测试；旧工作区迁移；编辑后自动重渲染 |
 | 7.4 | `regex.run`、`render.preview`、调试端口设置与真实酒馆截图 | ST 1.15.0 与 tt 2.4.0 实机；只用 `TavernCellar_` 前缀的测试数据；开关关闭时不连任何端口 |
 | 7.5 | 元素拾取、临时样式、开发者工具按钮 | 拾取结果的命中规则与 DevTools 一致（抽查几个元素） |
-| 7.6 | 预览工具的 HTTP 接口；随阶段 6 接入 MCP | 外部 agent 只用工具完成一次「发现高度循环 → 改文件 → 复测」 |
+| 7.6 | 预览工具的 HTTP 接口；随阶段 6 接入 MCP（[mcp.md](mcp.md) 的 M3） | 外部 agent 只用工具完成一次「发现高度循环 → 改文件 → 复测」 |
 
 实机验证结果记在本机的 `*.local.md` 里（不提交）。
