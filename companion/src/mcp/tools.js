@@ -71,14 +71,17 @@ function formatDiff({ from, to, items }) {
     return lines.join('\n');
 }
 
+// Script hits and macros come first: they are short and are what the model checks first; a UI regex makes the
+// display stage a whole HTML document, which then pages.
 function formatRegexTest({ stages, scripts, macros }) {
-    const lines = ['## 三个阶段的结果', '### 写入存档（两个「仅…」都不勾的脚本）', stages.stored, '### 显示（再经「仅格式显示」的脚本，之后按 Markdown 渲染）', stages.display, '### 发给 AI（再经「仅格式提示词」的脚本）', stages.prompt, '', '## 脚本'];
+    const lines = ['## 脚本'];
     for (const s of scripts) {
         const scope = s.markdownOnly ? '仅格式显示' : s.promptOnly ? '仅格式提示词' : '写入存档';
         const state = s.error ? `错误：${s.error}` : s.disabled ? '已禁用' : Object.entries(s.hit).filter(([, v]) => v).length ? `命中（${Object.entries(s.hit).filter(([, v]) => v).map(([k]) => ({ stored: '存档', display: '显示', prompt: '发给 AI' })[k]).join('、')}）` : '未命中';
         lines.push(`- ${s.source}「${s.name}」 作用于${scope}，placement [${s.placement.join(', ')}]：${state}`);
     }
     if (macros.length) lines.push('', `未展开的宏（这里只展开 {{char}} {{user}} {{newline}} {{random}} {{roll}}，酒馆里会按实际值替换）：${macros.join(' ')}`);
+    lines.push('', '## 三个阶段的结果', '### 写入存档（两个「仅…」都不勾的脚本）', stages.stored, '### 显示（再经「仅格式显示」的脚本，之后按 Markdown 渲染）', stages.display, '### 发给 AI（再经「仅格式提示词」的脚本）', stages.prompt);
     return lines.join('\n');
 }
 
@@ -160,12 +163,13 @@ export function createTools({ config, knowledgeDir }) {
                     depth: { type: 'integer', minimum: 0, description: '消息深度，0 为最新一条（默认）' },
                     withGlobal: { type: 'boolean', description: '角色卡是否先跑全局正则，默认 true' },
                     user: str('{{user}} 的值，默认 User'),
+                    offset,
                 },
                 required: ['text'],
                 additionalProperties: false,
             },
             annotations: READ,
-            run: async args => page(formatRegexTest(await api('POST', '/api/regex/test', args)), 0, () => ''),
+            run: async ({ offset: at, ...args }) => page(formatRegexTest(await api('POST', '/api/regex/test', args)), at, end => `用同样的参数再调用 regex_test，加上 offset: ${end}`),
         },
         {
             name: 'file_write',

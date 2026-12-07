@@ -16,8 +16,13 @@ TavernCellar 把酒馆（SillyTavern / TauriTavern）里的角色卡、世界书
 | 看工作区里有哪些卡和世界书 | `items_list` |
 | 看一项由哪些文件组成、读文件 | `item_files`、`file_read` |
 | 看改过什么、对比两个存档 | `history_list`、`history_diff` |
+| 改文件、新建文件（其他开场、正则）、删文件 | `file_write`、`file_delete` |
+| 增删改世界书条目 | `lorebook_edit` |
+| 新建角色卡或世界书 | `item_create` |
+| 试正则：写入存档 / 显示 / 发给 AI 三栏结果 | `regex_test` |
+| 撤回一步、存档、恢复到存档 | `item_undo`、`history_commit`（用户要求时）、`version_restore` |
 
-修改文件、增删世界书条目、试正则、渲染界面预览的工具会陆续提供；工具列表里没有的，就是现在还做不到，直接告诉用户，不要绕路（例如不要去改酒馆的数据目录）。
+工具列表里没有的（例如渲染界面预览、截图），就是现在还做不到，直接告诉用户，不要绕路（例如不要去改酒馆的数据目录）。如果写类工具报「写入已关闭」，请用户在 Cellar Studio 设置里打开「允许 AI 修改工作区」。
 
 ## 推荐工作流
 
