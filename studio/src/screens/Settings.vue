@@ -155,6 +155,29 @@ const mcpRows = computed(() => {
   ];
 });
 const copyMcp = async (/** @type {string} */ text) => { await copyText(text); ui.toast('已复制', 'copy'); };
+
+// One-click setup: AI clients found on this machine and whether `cellar` is set up in each (docs/mcp.md §3.1).
+const mcpClients = ref(/** @type {any[]} */ ([]));
+const mcpSkill = ref(/** @type {any} */ (null));
+const mcpBusy = ref('');
+const MCP_STATE = { current: '已安装', outdated: '路径已变，需更新', missing: '未安装', error: '配置文件无法解析' };
+const shownClients = computed(() => mcpClients.value.filter((c) => c.detected || c.state !== 'missing'));
+async function loadMcpClients() {
+  try {
+    const r = await api.mcpClients();
+    mcpClients.value = r.clients;
+    mcpSkill.value = r.skill;
+  } catch (e) { ui.toast(errorText(e), 'alert'); }
+}
+async function installMcp(/** @type {{client?: string, skill?: boolean}} */ what, /** @type {string} */ label) {
+  mcpBusy.value = what.client || 'skill';
+  try {
+    await api.mcpInstall(what);
+    ui.toast(what.skill ? '已安装 skill' : `已写入 ${label} 的配置，重启 ${label} 后生效`);
+    await loadMcpClients();
+  } catch (e) { ui.toast(errorText(e), 'alert'); } finally { mcpBusy.value = ''; }
+}
+onMounted(loadMcpClients);
 </script>
 
 <template>
@@ -346,7 +369,17 @@ const copyMcp = async (/** @type {string} */ text) => { await copyText(text); ui
 
     <section id="set-ai" class="set-sec card">
       <h3><Icon name="code" />AI 工具（MCP）</h3>
-      <p class="faint lan-note">让 VS Code 里的 AI（LimCode、Claude Code、Copilot 等）查阅写卡指南、读写工作区里的卡与世界书、试正则。在 AI 客户端的 MCP 设置里新建一个 stdio 服务，名称填 <code>cellar</code>，再把下面三项填进去。用的时候需要开着 Cellar Studio。</p>
+      <p class="faint lan-note">让 AI 客户端（Claude Code、Codex、Copilot、Cursor、LimCode 等）查阅写卡指南、读写工作区里的卡与世界书、试正则。用的时候需要开着 Cellar Studio。下面是在本机找到的客户端，点「安装」会把 <code>cellar</code> 写进它的配置文件（只改这一项，原文件备份为 <code>.cellar.bak</code>），重启客户端后生效；移动或升级 Cellar Studio 后再点一次「更新」。</p>
+      <div v-for="c in shownClients" :key="c.id" class="set-row">
+        <div class="set-label"><div>{{ c.name }} <span class="faint">· {{ MCP_STATE[c.state] }}</span></div><div class="faint mono" style="word-break: break-all">{{ c.error || c.file }}</div></div>
+        <div class="set-ctl"><button class="btn sm" :disabled="c.state === 'current' || c.state === 'error' || !!mcpBusy" @click="installMcp({ client: c.id }, c.name)"><Icon name="download" size="sm" />{{ c.state === 'current' ? '已安装' : c.state === 'outdated' ? '更新' : '安装' }}</button></div>
+      </div>
+      <div v-if="mcpClients.length && !shownClients.length" class="set-row"><div class="set-label faint">没有在本机找到 Claude Code、Codex、VS Code、Cursor 或 Claude Desktop。其他客户端按下面的启动参数手动添加。</div></div>
+      <div v-if="mcpSkill" class="set-row">
+        <div class="set-label"><div>写卡 skill <span class="faint">· {{ MCP_STATE[mcpSkill.state] }}</span></div><div class="faint">装到 <code>~/.agents/skills</code> 与 <code>~/.claude/skills</code>，告诉 AI 写卡时先查知识库。LimCode、Codex、Claude Code 等支持 skill 的客户端会用到</div></div>
+        <div class="set-ctl"><button class="btn sm" :disabled="mcpSkill.state === 'current' || !!mcpBusy" @click="installMcp({ skill: true }, 'skill')"><Icon name="download" size="sm" />{{ mcpSkill.state === 'current' ? '已安装' : mcpSkill.state === 'outdated' ? '更新' : '安装' }}</button></div>
+      </div>
+      <p class="faint lan-note">其他客户端（如 LimCode）：在它的 MCP 设置里新建一个 stdio 服务，名称填 <code>cellar</code>，再填入下面几项。</p>
       <div v-for="row in mcpRows" :key="row.label" class="set-row">
         <div class="set-label"><div>{{ row.label }}</div><div class="faint mono" style="word-break: break-all">{{ row.value }}</div></div>
         <div class="set-ctl"><button class="btn sm" @click="copyMcp(row.value)"><Icon name="copy" size="sm" />复制</button></div>

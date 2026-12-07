@@ -33,6 +33,7 @@ import { RENDERER_EXTENSIONS, SELF_EXTENSION } from './render-host/session.js';
 const PREVIEW_RENDERERS = ['none', 'lwb', 'jsr'];
 import { serveTavernAssets } from './tavern-assets.js';
 import { testRegex } from './regex-test.js';
+import { clientStatus, installClient, installSkill, skillStatus } from './mcp/install.js';
 
 export const SERVER_NAME = 'TavernCellar';
 export const SERVER_VERSION = '0.3.0';
@@ -763,6 +764,9 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
     const routes = {
         'GET /api/settings': () => settings(),
         'PUT /api/settings': b => setSettings(b),
+        // One-click setup of `cellar mcp` in AI clients (docs/mcp.md §3.1); not open to AI requests (not in AI_READ_ROUTES).
+        'GET /api/mcp/clients': async () => ({ clients: await clientStatus(mcpLaunch()), skill: await skillStatus() }),
+        'POST /api/mcp/install': async b => (b.skill ? installSkill() : installClient(String(b.client ?? ''), mcpLaunch())),
         'POST /api/workspace': b => switchWorkspace(b),
         'POST /api/workspace/move': b => moveWorkspace(b),
         'GET /api/items': async () => { await refreshOffline(); return { items: (await engine.status()).items }; },

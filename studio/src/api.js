@@ -68,6 +68,10 @@ export const api = {
   settings: () => call('GET', '/api/settings'),
   /** @param {{ui?: object}} patch */
   putSettings: (patch) => call('PUT', '/api/settings', patch),
+  /** AI clients on this machine and whether `cellar mcp` is set up in each (docs/mcp.md §3.1). */
+  mcpClients: () => call('GET', '/api/mcp/clients'),
+  /** Writes the `cellar` server into one client's config, or ({ skill: true }) installs the skill. */
+  mcpInstall: (/** @type {{client?: string, skill?: boolean}} */ what) => call('POST', '/api/mcp/install', what),
   /** @param {string} dir */
   setWorkspace: (dir) => call('POST', '/api/workspace', { dir }),
   /** Copies the whole workspace to an empty folder and switches to it. @param {string} dir @param {boolean} removeOld */

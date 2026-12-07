@@ -60,6 +60,23 @@ LimCode test ──stdio(JSON-RPC)──► cellar mcp（独立 Node 进程，�
 - **源码运行**：命令 `node`，参数 `<仓库>\companion\src\cli.js mcp`。
 - Studio 设置新增「AI 工具（MCP）」一节：显示本机对应的命令、参数、环境变量，带「复制」按钮；另有 §6 的写入开关。用户把这三项填进 LimCode 的 MCP 设置页（stdio）。
 
+### 3.1 一键安装到 AI 客户端
+
+Studio 设置「AI 工具（MCP）」列出本机找到的客户端（配置文件夹存在，或配置里已经有 `cellar`），每个一个「安装 / 更新」按钮；实现在 `companion/src/mcp/install.js`，接口 `GET /api/mcp/clients`、`POST /api/mcp/install`（不在 AI 可访问的白名单里）。
+
+| 客户端 | 配置文件 | 写入位置 |
+|---|---|---|
+| Claude Code | `~/.claude.json` | `mcpServers.cellar`，带 `type: "stdio"` |
+| Codex | `~/.codex/config.toml` | `[mcp_servers.cellar]` 与 `[mcp_servers.cellar.env]` |
+| VS Code（Copilot） | `%APPDATA%/Code/User/mcp.json` | `servers.cellar`，带 `type: "stdio"` |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers.cellar` |
+| Claude Desktop | `%APPDATA%/Claude/claude_desktop_config.json` | `mcpServers.cellar` |
+
+- 写入的命令、参数、环境变量就是 `mcpLaunch()`。状态分「已安装 / 路径已变，需更新 / 未安装 / 配置文件无法解析」：移动或升级 Cellar Studio 后显示「需更新」，点一次即可。
+- 只增改 `cellar` 这一项，其余内容保留；写之前把原文件备份为 `<文件>.cellar.bak`，写入用临时文件加改名。JSON 配置解析不了（如带注释的 JSONC）就报错、不写；TOML 只按行替换 `cellar` 的两张表，不重排其他内容。
+- 另有「写卡 skill」：`~/.agents/skills/cellar/SKILL.md` 与 `~/.claude/skills/cellar/SKILL.md`，告诉 AI 写卡前先调 `docs_index`，补上 LimCode 等不读 `instructions` 的客户端。
+- LimCode 的 MCP 配置存在它自己的存储里，外部改了不会重连，所以不在一键安装里，仍用上面的「复制」三项。
+
 ## 4. 知识库
 
 ### 4.1 位置与组织
