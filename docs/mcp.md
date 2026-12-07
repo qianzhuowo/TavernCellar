@@ -1,4 +1,4 @@
-# AI 工具（MCP 服务，设计）
+# AI 工具（MCP 服务）
 
 > 状态：M1、M2 已实施（`cellar mcp`、知识库、工作区读写工具、`lorebook_edit`、`regex_test`、写入开关、Studio 设置里的启动配置）；M3（预览工具）为设计。对应 [ROADMAP](ROADMAP.md) 阶段 6 的「MCP 服务」与阶段 7.6「AI 调试工具」（`docs/ui-preview.md` §9）。
 > 首个验证客户端是 VS Code 扩展 LimCode test；按 MCP 标准实现，其他客户端（Claude Code、Codex、Copilot 智能体模式等）同样可用。
