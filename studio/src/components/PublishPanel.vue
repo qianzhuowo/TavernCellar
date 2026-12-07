@@ -35,6 +35,7 @@ const withWorld = ref(true);
  * @type {import('vue').Ref<{target: string, kind: string, id: string, path: string} | null>}
  */
 const clash = ref(null);
+const picking = ref('');
 
 watch(() => props.path, () => {
   name.value = item.value ? displayName(item.value) : '';
@@ -89,7 +90,6 @@ async function rename() {
 }
 
 // ---- bind to an item the tavern already has (any name) ----
-const picking = ref('');
 const choices = ref(/** @type {{value: string, label: string}[]} */ ([]));
 const loading = ref(false);
 async function startPick(/** @type {string} */ target) {
