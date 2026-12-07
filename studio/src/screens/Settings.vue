@@ -367,7 +367,7 @@ onMounted(loadMcpClients);
       </div>
     </section>
 
-    <section id="set-ai" class="set-sec card">
+    <section id="set-ai" class="set-sec card set-wide">
       <h3><Icon name="code" />AI 工具（MCP）</h3>
       <p class="faint lan-note">让 AI 客户端（Claude Code、Codex、Copilot、Cursor、LimCode 等）查阅写卡指南、读写工作区里的卡与世界书、试正则。用的时候需要开着 Cellar Studio。下面是在本机找到的客户端，点「安装」会把 <code>cellar</code> 写进它的配置文件（只改这一项，原文件备份为 <code>.cellar.bak</code>），重启客户端后生效；移动或升级 Cellar Studio 后再点一次「更新」。</p>
       <div v-for="c in shownClients" :key="c.id" class="set-row">
