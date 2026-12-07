@@ -7,7 +7,7 @@ import Icon from '../components/Icon.vue';
 import Seg from '../components/Seg.vue';
 import Toggle from '../components/Toggle.vue';
 import CardText from '../components/card/CardText.vue';
-import { compileFind, regexStages, unexpandedMacros, PLACEMENT } from '../render/regex.js';
+import { compileFind, regexStages, unexpandedMacros, PLACEMENT } from '../../../shared/regex.js';
 
 const props = defineProps({
   scripts: { type: Array, required: true },
@@ -102,7 +102,7 @@ function toggleEnabled(/** @type {any} */ s) { s.disabled = !s.disabled; edited(
 const PLACEMENT_SHORT = { 1: '输入', 2: '输出', 3: '命令', 5: '世界', 6: '推理' };
 const placeText = (/** @type {any} */ s) => (Array.isArray(s.placement) ? s.placement.map((/** @type {number} */ p) => PLACEMENT_SHORT[/** @type {1} */ (p)] || p).join('·') : '');
 
-// Live test with the tavern's own semantics (src/render/regex.js): the three moments this script can act on a message.
+// Live test with the tavern's own semantics (shared/regex.js): the three moments this script can act on a message.
 const sample = ref('');
 const names = ref({ char: '', user: 'User' });
 const STAGES = [

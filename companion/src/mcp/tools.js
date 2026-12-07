@@ -7,6 +7,9 @@ import { callApi } from '../client.js';
 import { formatIndex, loadDocs, PAGE_CHARS, readDoc } from './docs.js';
 
 const READ = { readOnlyHint: true };
+/** Writes go to the workspace draft only (undoable); syncing to a tavern stays the user's (docs/mcp.md §6). */
+const WRITE = { readOnlyHint: false, destructiveHint: true };
+const ADD = { readOnlyHint: false, destructiveHint: false };
 
 /** Pages a long text: { text, nextOffset }; the hint tells the model how to continue. */
 export function page(text, offset, continueWith) {
@@ -67,6 +70,19 @@ function formatDiff({ from, to, items }) {
     }
     return lines.join('\n');
 }
+
+function formatRegexTest({ stages, scripts, macros }) {
+    const lines = ['## 三个阶段的结果', '### 写入存档（两个「仅…」都不勾的脚本）', stages.stored, '### 显示（再经「仅格式显示」的脚本，之后按 Markdown 渲染）', stages.display, '### 发给 AI（再经「仅格式提示词」的脚本）', stages.prompt, '', '## 脚本'];
+    for (const s of scripts) {
+        const scope = s.markdownOnly ? '仅格式显示' : s.promptOnly ? '仅格式提示词' : '写入存档';
+        const state = s.error ? `错误：${s.error}` : s.disabled ? '已禁用' : Object.entries(s.hit).filter(([, v]) => v).length ? `命中（${Object.entries(s.hit).filter(([, v]) => v).map(([k]) => ({ stored: '存档', display: '显示', prompt: '发给 AI' })[k]).join('、')}）` : '未命中';
+        lines.push(`- ${s.source}「${s.name}」 作用于${scope}，placement [${s.placement.join(', ')}]：${state}`);
+    }
+    if (macros.length) lines.push('', `未展开的宏（这里只展开 {{char}} {{user}} {{newline}} {{random}} {{roll}}，酒馆里会按实际值替换）：${macros.join(' ')}`);
+    return lines.join('\n');
+}
+
+const written = (r, what) => `${what}。${r.hash ? `新 hash: ${r.hash}。` : ''}${r.error ? `\n注意：这一项现在无法解析（${r.error}），同步会被挡住，请修好。` : ''}`;
 
 const str = description => ({ type: 'string', description });
 const offset = { type: 'integer', minimum: 0, description: '从第几个字符开始读（上一页给出的位置）' };
@@ -129,6 +145,109 @@ export function createTools({ config, knowledgeDir }) {
             inputSchema: { type: 'object', properties: { from: str('旧版本'), to: str('新版本，默认 HEAD'), path: str('只看这一项'), offset }, required: ['from'], additionalProperties: false },
             annotations: READ,
             run: async ({ from, to, path, offset: at }) => page(formatDiff(await api('POST', '/api/history/diff', { from, to, path })), at, end => `history_diff({ from: "${from}"${to ? `, to: "${to}"` : ''}${path ? `, path: "${path}"` : ''}, offset: ${end} })`),
+        },
+        {
+            name: 'regex_test',
+            description: '用酒馆的正则语义处理一段文本，给出「写入存档 / 显示 / 发给 AI」三个阶段的结果和每条脚本是否命中。给 path 用这一项的正则（角色卡默认先跑工作区的全局正则），或给 script 试一条还没写进文件的脚本。',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    text: str('要处理的文本（例如一条 AI 回复或开场白）'),
+                    path: str('角色卡或全局正则的路径'),
+                    only: { type: 'integer', minimum: 1, description: '只试 path 里的第几条（文件名编号顺序）' },
+                    script: { type: 'object', description: '一条正则脚本（字段同 regex/NN-名称.json，加上 replaceString），按启用处理' },
+                    placement: { type: 'integer', description: '文本的来源：1 用户输入，2 AI 输出（默认），3 快捷命令，5 世界书，6 推理' },
+                    depth: { type: 'integer', minimum: 0, description: '消息深度，0 为最新一条（默认）' },
+                    withGlobal: { type: 'boolean', description: '角色卡是否先跑全局正则，默认 true' },
+                    user: str('{{user}} 的值，默认 User'),
+                },
+                required: ['text'],
+                additionalProperties: false,
+            },
+            annotations: READ,
+            run: async args => page(formatRegexTest(await api('POST', '/api/regex/test', args)), 0, () => ''),
+        },
+        {
+            name: 'file_write',
+            description: '写资料项里的一个文件。改已有文件时必须带 file_read 拿到的 hash（不符说明文件在别处被改过，重新读后再改）；新建文件（如 alternate_greetings/03.md、entries/新条目.md、regex/03-名称.json）不带 hash。只写进工作区草稿，用户可以撤回。文件格式见 docs_read("workspace")。',
+            inputSchema: { type: 'object', properties: { path: str('资料项路径'), file: str('项内相对路径'), text: str('文件的完整新内容'), hash: str('file_read 给出的 hash；新建文件不填') }, required: ['path', 'file', 'text'], additionalProperties: false },
+            annotations: WRITE,
+            run: async ({ path, file, text, hash }) => written(await api('PUT', '/api/item/file', { path, file, text, hash }), `已写入 ${path}/${file}`),
+        },
+        {
+            name: 'file_delete',
+            description: '删除资料项里的一个文件（一条其他开场、一个世界书条目、正则的一半等），带 file_read 拿到的 hash。删正则要把 .json 和 .replace.txt 都删掉。用户可以撤回。',
+            inputSchema: { type: 'object', properties: { path: str('资料项路径'), file: str('项内相对路径'), hash: str('file_read 给出的 hash') }, required: ['path', 'file', 'hash'], additionalProperties: false },
+            annotations: WRITE,
+            run: async ({ path, file, hash }) => written(await api('POST', '/api/item/file/delete', { path, file, hash }), `已删除 ${path}/${file}`),
+        },
+        {
+            name: 'lorebook_edit',
+            description: '结构化地增删改世界书条目（与 Studio 的世界书编辑同一条路），比手写 YAML 头可靠：新条目自动编号、按模板补齐字段。字段名与含义见 docs_read("lorebook#字段")。一次可以做多个操作，作为一步撤回。',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    path: str('世界书路径，如 lorebooks/MyWorld'),
+                    ops: {
+                        type: 'array',
+                        minItems: 1,
+                        description: '操作列表。create：{op:"create", entry:{key:["王都"], comment:"城市", content:"…", order:100, ...}}；set：{op:"set", uid:3, patch:{字段:新值}, unset:["要改回模板默认的字段"]}；delete：{op:"delete", uid:3}',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                op: { type: 'string', enum: ['create', 'set', 'delete'] },
+                                uid: { type: 'integer', description: 'set / delete 的条目 uid（条目文件 YAML 头里的 uid）' },
+                                entry: { type: 'object', description: 'create 的字段' },
+                                patch: { type: 'object', description: 'set 要改的字段' },
+                                unset: { type: 'array', items: { type: 'string' } },
+                            },
+                            required: ['op'],
+                        },
+                    },
+                },
+                required: ['path', 'ops'],
+                additionalProperties: false,
+            },
+            annotations: WRITE,
+            run: async ({ path, ops }) => {
+                const { hash } = await api('POST', '/api/item', { path });
+                const r = await api('POST', '/api/item/entries', { path, hash, ops });
+                return `已修改 ${path}（${ops.length} 个操作）。${r.created.length ? `新条目 uid：${r.created.join('、')}。` : ''}用 item_files 可以看到对应的条目文件。`;
+            },
+        },
+        {
+            name: 'item_create',
+            description: '在工作区新建一张角色卡或一本世界书（不绑定酒馆；发布到酒馆由用户在 Cellar Studio 里做）。角色卡可同时建立它绑定的世界书。',
+            inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['character', 'lorebook'] }, name: str('名称'), world: str('角色卡绑定的世界书名（可选；工作区没有时一并新建）'), folder: str('放进哪个项目文件夹（可选）') }, required: ['kind', 'name'], additionalProperties: false },
+            annotations: ADD,
+            run: async args => {
+                const r = await api('POST', '/api/create', args);
+                return `已新建 ${r.path}${r.world ? `；绑定世界书 ${r.world.path}${r.world.created ? '（新建）' : '（已有）'}` : ''}。`;
+            },
+        },
+        {
+            name: 'item_undo',
+            description: '撤回一项最近一步修改（与 Studio 检查栏的「撤回」是同一组步骤，用户和 AI 的修改都在里面）。',
+            inputSchema: { type: 'object', properties: { path: str('资料项路径') }, required: ['path'], additionalProperties: false },
+            annotations: WRITE,
+            run: async ({ path }) => {
+                const r = await api('POST', '/api/item/undo', { path });
+                return `已撤回 ${path} 的一步修改。${r.undo ? '还可以继续撤回。' : '没有更早的步骤了。'}`;
+            },
+        },
+        {
+            name: 'history_commit',
+            description: '存档：把选中的项（不填为草稿里全部）记录为一个版本，带说明。只在用户要求存档时调用。',
+            inputSchema: { type: 'object', properties: { message: str('这次修改的说明'), paths: { type: 'array', items: { type: 'string' }, description: '要记录的项路径' } }, required: ['message'], additionalProperties: false },
+            annotations: ADD,
+            run: async args => `已存档：${(await api('POST', '/api/history/commit', args)).id.slice(0, 8)}。`,
+        },
+        {
+            name: 'version_restore',
+            description: '把一项恢复到某个存档（编号来自 history_list）。恢复本身进草稿，可以撤回。',
+            inputSchema: { type: 'object', properties: { path: str('资料项路径'), rev: str('存档编号（前几位即可）') }, required: ['path', 'rev'], additionalProperties: false },
+            annotations: WRITE,
+            run: async ({ path, rev }) => { await api('POST', '/api/history/restore', { path, rev }); return `已把 ${path} 恢复到 ${rev}。`; },
         },
     ];
 }

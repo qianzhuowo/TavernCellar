@@ -6,7 +6,7 @@ when: 新建或修改角色卡的描述、性格、情景、开场白、对话�
 ---
 ## 字段一览
 
-依据 ST 1.15 源码。字段名沿用 ST 中文界面（`public/locales/zh-cn.json`）。
+依据 ST 1.15 / 1.19、TT 2.4 源码，三者字段与进提示词的规则一致。字段名沿用 ST 中文界面（`public/locales/zh-cn.json`）。
 
 | 卡片字段 | 中文名 | 作用 | 进提示词 |
 |---|---|---|---|
@@ -21,7 +21,7 @@ when: 新建或修改角色卡的描述、性格、情景、开场白、对话�
 | `system_prompt` | 主要提示词 | 覆盖预设里的主要提示词 | 用户开着「角色卡提示词优先」时进 |
 | `post_history_instructions` | 后续历史指令 | 覆盖预设里的后续历史指令 | 同上（「首选角色卡说明」） |
 
-- 读取字段：`script.js:getCharacterCardFieldsLazy`。所有字段在每次生成时都要做一遍宏替换（`baseChatReplace`），所以字段里可以写 `{{char}}`、`{{user}}`。
+- 读取字段：`script.js:getCharacterCardFieldsLazy`（TT 2.4 拆成 `getCharacterCardFieldsSource` + `createCharacterCardFields`，取值相同）。所有字段在每次生成时都要做一遍宏替换（`baseChatReplace`），所以字段里可以写 `{{char}}`、`{{user}}`。
 - 聊天元数据可以覆盖情景、对话示例和主要提示词（`chat_metadata.scenario` / `mes_example` / `system_prompt`）。用户在某个聊天里改过的话，改卡不会影响那个聊天。
 
 ## 进提示词的位置
@@ -33,6 +33,7 @@ when: 新建或修改角色卡的描述、性格、情景、开场白、对话�
 → NSFW 提示词 → 世界书（角色定义之后）→ 对话示例 → 聊天记录 → 后续历史指令
 ```
 
+- TT 2.4 的默认顺序在对话示例后、后续历史指令后各多一个 Agent 模式专用槽（`agentTask`、`agentResults`，`PromptManager.js`），普通聊天不用。
 - 用户可以在预设里调整顺序或关掉某一项。具体以用户的预设为准，不要假设一定是这个顺序。
 - 角色设定摘要和情景还会套用预设里的格式模板 `personality_format` / `scenario_format`，默认就是 `{{personality}}` / `{{scenario}}`（`openai.js:default_personality_format`）。
 - 角色备注和世界书的「@D」条目插在聊天记录内部（`openai.js:populationInjectionPrompts`）。
@@ -64,7 +65,7 @@ when: 新建或修改角色卡的描述、性格、情景、开场白、对话�
 - **主要提示词** `system_prompt`：替换预设里 `main` 一项的内容（`openai.js` 中的 `systemPromptOverride`）。
 - **后续历史指令** `post_history_instructions`：替换预设里 `jailbreak`（后续历史指令）一项，位置在聊天记录之后（`jailbreakPromptOverride`）。
 - 生效条件：用户开着「角色卡提示词优先」/「首选角色卡说明」（`power-user.js` 的 `prefer_character_prompt` / `prefer_character_jailbreak`，默认都开），预设里有这一项且启用，并且这一项没有设 `forbid_overrides`。条件不满足时，卡里写的内容直接被忽略，ST 不会提示。
-- 覆盖后的文本里，`{{original}}` 会替换成预设原来的内容（`PromptManager.js:preparePrompt`）。一个字段里 `{{original}}` 只替换一次，重复写的会变成空串（`script.js:substituteParamsLegacy`）。
+- 覆盖后的文本里，`{{original}}` 会替换成预设原来的内容（`PromptManager.js:preparePrompt`）。一个字段里 `{{original}}` 只替换一次，重复写的会变成空串（新旧宏引擎都是如此：`macros/engine/MacroEnvBuilder.js` 的 `originalSubstituted`、旧引擎 `script.js:substituteParamsLegacy`）。
 - 写法：要保留用户预设里的规则，就写 `{{original}}` 再追加角色专属要求。不写 `{{original}}` 就会整段替换掉用户预设，大多数用户不希望这样，只在确实需要时这么做。
 - 文本补全接口下，这两个字段分别对应系统提示词模板的 `content` 与 `post_history`（`script.js`，`power_user.sysprompt`）。
 
@@ -77,27 +78,37 @@ when: 新建或修改角色卡的描述、性格、情景、开场白、对话�
 
 ## 宏
 
-ST 1.15 默认使用旧宏引擎（`power_user.experimental_macro_engine` 默认 false），定义在 `scripts/macros.js:evaluateMacros`、`scripts/variables.js:getVariableMacros`、`script.js:substituteParamsLegacy`。常用的有：
+宏引擎有新旧两套，由用户设置「实验性宏引擎」（`power_user.experimental_macro_engine`）切换：
+
+- ST 1.15 默认旧引擎（`power-user.js`、`default/content/settings.json` 均为 false）。
+- 1.19 起默认新引擎（两处均为 true；`script.js:substituteParamsLegacy` 开关打开时转调新引擎）。
+- TT 2.4：`power-user.js` 默认 false，但新安装读的 `default/content/settings.json` 为 true（分派：`macros/macro-system.js:evaluateMacroEnv`）。
+- 老用户升级保留原值，写卡以两套通用写法为主。
+
+两套共有的常用宏（新引擎定义在 `scripts/macros/definitions/*.js`，旧引擎在 `macros.js:evaluateMacros`、`variables.js`）：
 
 | 宏 | 结果 |
 |---|---|
-| `{{char}}` / `{{user}}` | 角色名 / 用户名。卡里提到双方时都用宏，不要写死名字 |
+| `{{char}}` / `{{user}}` | 角色名 / 用户名，不要写死名字 |
 | `{{original}}` | 只在主要提示词、后续历史指令里有效：预设原文 |
 | `{{random::甲::乙::丙}}`，或用逗号分隔 | 每次替换都重新随机 |
-| `{{pick::甲::乙}}` | 随机选一个，但在同一聊天、同一位置保持不变（`getPickReplaceMacro`） |
+| `{{pick::甲::乙}}` | 随机选一个，同一聊天、同一位置不变 |
 | `{{roll:1d20}}`、`{{roll 6}}` | 掷骰，只写数字等于 `1dN` |
-| `{{setvar::名::值}}` / `{{getvar::名}}` | 设置 / 读取当前聊天的变量（存在 `chat_metadata.variables`）。`setvar` 自身替换成空串 |
+| `{{setvar::名::值}}` / `{{getvar::名}}` | 设置 / 读取当前聊天的变量（`chat_metadata.variables`），`setvar` 自身替换成空串 |
 | `{{addvar::名::值}}`、`{{incvar::名}}`、`{{decvar::名}}` | 加值 / 加一 / 减一；`*globalvar` 是跨聊天的全局版本 |
-| `{{// 注释}}` | 删除，不进提示词 |
+| `{{// 注释}}` | 删除 |
 | `{{trim}}`、`{{newline}}` | 删掉前后换行 / 插入换行 |
 | `{{lastMessage}}`、`{{lastUserMessage}}`、`{{lastCharMessage}}` | 最近的消息 |
 | `{{time}}`、`{{date}}`、`{{weekday}}`、`{{idle_duration}}` | 时间 |
 | `{{outlet::名称}}` | 世界书 Outlet 位置的条目 |
 
+只有新引擎支持（1.19 起、TT 2.4 开新引擎时；旧引擎下原样留在文本里）：`{{if 条件}}…{{else}}…{{/if}}` 条件块；变量简写 `{{.名}}`（本地）/`{{$名}}`（全局），以及 `{{.名++}}`、`{{.名+=3}}`、`{{.名==值}}` 等运算（`macros/engine/MacroLexer.js`）。依赖这些写法的卡要提醒用户开新引擎。
+
 坑：
-- 角色字段用 `baseChatReplace` 替换，其中 `replaceCharacterCard: false`，所以角色描述里写 `{{personality}}`、`{{scenario}}` 这类引用别的卡字段的宏不会展开。
-- `{{random}}` 每次生成都会变，用在常驻字段里会让模型每轮看到不同的设定。需要固定结果时用 `{{pick}}`。
+- 角色字段用 `baseChatReplace` 替换，其中 `replaceCharacterCard: false`，所以角色描述里写 `{{personality}}`、`{{scenario}}` 这类引用别的卡字段的宏不会展开（新旧一致，`MacroEnvBuilder.js`）。
+- `{{random}}` 每次生成都会变，放在常驻字段里会让设定每轮不同；要固定就用 `{{pick}}`。
 - 宏的名字不区分大小写。
+- 群聊里 `{{notChar}}` 等名单宏：旧引擎含用户和静音成员，新引擎排除（`MacroEnvBuilder.js`）。
 
 ## 篇幅与 token
 

@@ -86,6 +86,30 @@ export function joinList(files, { re, textKey, textExt, rawPrefix }, meta) {
 }
 
 export const REGEX_SPEC = { dir: 'regex', nameKey: 'scriptName', textKey: 'replaceString', textExt: '.replace.txt', rawPrefix: REGEX_PATH, re: REGEX_JSON_RE };
+
+/**
+ * Gives regex script files written without an id (by hand or by an AI) a new UUID, and returns those files rewritten.
+ * The tavern identifies scripts by id (regex/index.js getScriptType, the regex debugger, ST assigning one on load),
+ * and merge keys the list by it (slots.js listKeys). Ids are random, so this is not part of encoding (which must give
+ * the same data for the same files): like lorebook uids, the sync engine writes them before a tavern sees the item.
+ * Files that are not valid JSON objects are left to encoding, which reports them.
+ * @param {Record<string,string>} files @param {RegExp} re the script file pattern (REGEX_SPEC.re or the global one)
+ * @param {() => string} newId
+ * @returns {Record<string,string>}
+ */
+export function assignScriptIds(files, re, newId) {
+    const out = {};
+    for (const [name, text] of Object.entries(files)) {
+        if (!re.test(name)) continue;
+        let item;
+        try { item = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { continue; }
+        if (!isPlainObject(item) || (typeof item.id === 'string' && item.id)) continue;
+        out[name] = json({ id: newId(), ...omitKey(item, 'id') });
+    }
+    return out;
+}
+
+const omitKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
 const SCRIPT_SPEC = { dir: 'scripts', nameKey: 'name', textKey: 'content', textExt: '.js', rawPrefix: 'helper.scripts', re: SCRIPT_JSON_RE };
 
 /** Recognizes the Tavern Helper shape; returns { form, helper (object view), keys? } or null. */

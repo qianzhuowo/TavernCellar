@@ -1,6 +1,6 @@
 # AI 工具（MCP 服务，设计）
 
-> 状态：M1 实施中（`cellar mcp`、知识库、工作区读工具、Studio 设置里的启动配置），M2 起为设计。对应 [ROADMAP](ROADMAP.md) 阶段 6 的「MCP 服务」与阶段 7.6「AI 调试工具」（`docs/ui-preview.md` §9）。
+> 状态：M1、M2 已实施（`cellar mcp`、知识库、工作区读写工具、`lorebook_edit`、`regex_test`、写入开关、Studio 设置里的启动配置）；M3（预览工具）为设计。对应 [ROADMAP](ROADMAP.md) 阶段 6 的「MCP 服务」与阶段 7.6「AI 调试工具」（`docs/ui-preview.md` §9）。
 > 首个验证客户端是 VS Code 扩展 LimCode test；按 MCP 标准实现，其他客户端（Claude Code、Codex、Copilot 智能体模式等）同样可用。
 
 ## 1. 目标与范围
@@ -142,8 +142,8 @@ companion/knowledge/
 
 | 工具 | 对应接口 | 说明 |
 |---|---|---|
-| `file_write` | `PUT /api/item/file` | 写一个文件。改已有文件必须带 `file_read` 拿到的 `hash`（不符即冲突，返回当前 `hash`，AI 重新读后再改）；新建文件不带 `hash`，文件已存在则报错。**新增**：接口目前只能替换已有文件，需要支持新建（例如新增 `alternate_greetings/03.md`） |
-| `file_delete` | **新增** `POST /api/item/file/delete` | 删除一个文件（如删掉一条其他开场），带 `hash`；`cellar-item.json` 不能删 |
+| `file_write` | `PUT /api/item/file` | 写一个文件。改已有文件必须带 `file_read` 拿到的 `hash`（不符即冲突，返回当前 `hash`，AI 重新读后再改）；新建文件不带 `hash`，文件已存在则报错。不带 `hash` 即新建（例如新增 `alternate_greetings/03.md`），中间文件夹自动创建 |
+| `file_delete` | `POST /api/item/file/delete` | 删除一个文件（如删掉一条其他开场），带 `hash`；`cellar-item.json` 不能删 |
 | `lorebook_edit` | `POST /api/item/entries` | 世界书条目的结构化增删改（`create` / `set` / `delete`，与 Studio 同一条路），新条目自动编号、按模板补齐字段；比手写 YAML 头可靠 |
 | `item_create` | `POST /api/create` | 新建未绑定的角色卡 / 世界书（只在工作区，发布由用户做） |
 | `item_undo` | `POST /api/item/undo` | 撤回这一项最近一步修改（与 Studio 检查栏的「撤回」是同一组步骤） |
@@ -156,9 +156,9 @@ companion/knowledge/
 
 | 工具 | 对应接口 | 说明 |
 |---|---|---|
-| `regex_test` | **新增** `POST /api/regex/test` | 用指定项里的正则脚本（或临时给出的脚本）处理一段文本，返回「写入存档 / 显示 / 发给 AI」三栏结果、每条脚本是否命中、未展开的宏。与 Studio「试一试」同一份语义 |
+| `regex_test` | `POST /api/regex/test`（`companion/src/regex-test.js`） | 用指定项里的正则脚本（或临时给出的脚本）处理一段文本，返回「写入存档 / 显示 / 发给 AI」三栏结果、每条脚本是否命中、未展开的宏。与 Studio「试一试」同一份语义 |
 
-正则语义现在在 `studio/src/render/regex.js`（零依赖）。为了不依赖 Studio 打开，它迁到 shared/regex.js（新文件），Studio 与伴侣程序共用；渲染相关的代码（showdown、DOMPurify、iframe）仍留在 `studio/src/render/`，`shared/` 保持零依赖。
+正则语义在 `shared/regex.js`（零依赖，原在 Studio 的 render 目录），Studio 与伴侣程序共用，测试在 `companion/test/regex-semantics.test.mjs`；渲染相关的代码（showdown、DOMPurify、iframe）仍留在 `studio/src/render/`，`shared/` 保持零依赖。
 
 ### 5.4 界面预览（需要 Studio 打开，方案 A）
 
@@ -192,7 +192,7 @@ companion/knowledge/
 ## 6. 写入权限与可追溯
 
 - Studio 设置「AI 工具（MCP）」里的开关「**允许 AI 修改工作区**」，**默认打开**（用户决定：改的只是草稿，能撤回、能存档）。关闭后写工具照样列出（客户端只在连接时取一次工具列表），调用时返回「已在 Cellar Studio 设置里关闭」。
-- 开关存在伴侣程序配置里，由伴侣程序在接口处检查：`cellar mcp` 的请求带请求头 `X-Cellar-Client: mcp`，写类接口见到它且开关关闭就拒绝。CLI 与 Studio 的请求不受影响。
+- 开关存在伴侣程序配置里（`ui.aiWrite`），由伴侣程序在接口处检查：`cellar mcp` 的请求带请求头 `X-Cellar-Client: mcp`，写类接口见到它且开关关闭就拒绝；带这个请求头的请求也只能访问工具用到的接口（`server.js` 的 `AI_READ_ROUTES` / `AI_WRITE_ROUTES`），同步、取出、发布、设置等一律拒绝。CLI 与 Studio 的请求不受影响。
 - AI 的每次写入在伴侣程序日志里记一行「AI 修改了 `<项>/<文件>`」，Studio 底部日志与状态刷新照常显示；Studio 打开着该项时右下角提示一次。
 - 撤回与存档沿用现有机制，不另做：撤回是每项最多 30 步的撤回栈（Studio「撤回」与 `item_undo` 共用），「撤销当前的修改」回到最近一次存档；存档是 git 历史里的版本（`docs/versioning.md`）。
 
@@ -214,7 +214,7 @@ companion/src/mcp/
   tools.js         工具定义（名称、描述、schema、annotations）与到 HTTP 接口的映射
   docs.js          知识库：读 YAML 头生成目录、按 id / 小节 / offset 读取
 companion/knowledge/          知识库（§4）
-shared/regex.js               正则语义（由 studio/src/render/regex.js 迁入）
+shared/regex.js               正则语义（Studio 与伴侣程序共用）
 companion/src/server.js       新增 /api/regex/test、/api/render/run、/api/render/result、/api/item/file/delete；写入开关检查
 studio/src/editors/RenderPreview.vue   响应 render-request，回传结果
 desktop/main.cjs              截图结果返回给页面（现有 capture-rect 增加「返回而不复制」）

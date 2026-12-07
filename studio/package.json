@@ -6,7 +6,6 @@
   "description": "Cellar Studio — the TavernCellar workbench UI (served by the companion at /studio/)",
   "scripts": {
     "build": "vite build",
-    "test": "node --test \"test/*.test.js\"",
     "watch": "vite build --watch"
   },
   "dependencies": {

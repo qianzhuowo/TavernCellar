@@ -1,7 +1,7 @@
 // Tavern regex semantics, ported from SillyTavern 1.15.0 so Studio's previews run scripts the way the tavern does.
 // Sources: public/scripts/extensions/regex/engine.js (getRegexedString 334-381, runRegexScript 391-448,
 // filterString 457-465, sanitizeRegexMacro 304-324) and public/scripts/utils.js (regexFromString).
-// No Vue and no Studio state: this module is shared by the editors and the render pipeline.
+// Zero dependencies: shared by Studio (regex editor, render pipeline) and the companion (POST /api/regex/test).
 
 /** Where a script applies (ST `regex_placement`; 0 = deprecated MD display, 4 = legacy sendAs). */
 export const PLACEMENT = Object.freeze({ USER_INPUT: 1, AI_OUTPUT: 2, SLASH_COMMAND: 3, WORLD_INFO: 5, REASONING: 6 });

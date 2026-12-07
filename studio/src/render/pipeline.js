@@ -4,7 +4,7 @@
 // the source when the baseline tavern version changes.
 import showdown from 'showdown';
 import createDOMPurify from 'dompurify';
-import { regexStages, getRegexedString, substituteMacros, unexpandedMacros, PLACEMENT } from './regex.js';
+import { regexStages, getRegexedString, substituteMacros, unexpandedMacros, PLACEMENT } from '../../../shared/regex.js';
 
 /**
  * @typedef {object} FormatOptions

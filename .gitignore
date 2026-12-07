@@ -164,3 +164,10 @@ render-host-*/
 cdp-profile/
 /profile*/
 /rh*.png
+
+# AI client configs dropped in the repo while testing `cellar mcp` (docs/mcp.md): they hold this machine's program
+# paths and sometimes tokens. The launch config to copy lives in Cellar Studio's settings, not in the repo.
+.mcp.json
+/mcp.json
+.cursor/
+.codex/

@@ -145,7 +145,7 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 ## 5. 正则语义（7.1，档 1 和 7.3 的前提）
 
-现在 `studio/src/editors/RegexList.vue` 的「试一试」与酒馆不一致。改成调用 `render/regex.js`，按 ST `engine.js` 的 `runRegexScript` 实现：
+现在 `studio/src/editors/RegexList.vue` 的「试一试」与酒馆不一致。改成调用 `shared/regex.js`，按 ST `engine.js` 的 `runRegexScript` 实现：
 
 - `findRegex` 用 `regexFromString` 的规则解析（`/…/flags` 与裸字符串的处理和酒馆一致）；
 - `{{match}}` 即 `$0`；`$数字` 和 `$<名字>` 是捕获组，**组不存在时替换成空串**；
@@ -247,7 +247,7 @@ src/link/render.js            Cellar Link 的真实环境验收（7.4）
 
 与阶段 5 的提示词预览同一分工：Studio 管编辑与展示，**真实行为只由页面内的 Cellar Link 产生**，并且只针对酒馆当前的内容（先正常同步，再验收）。
 
-- **`regex.run`**：调用酒馆原生的 `getRegexedString(text, placement, { isMarkdown, isPrompt, depth })`，返回结果。Studio 用它与 `render/regex.js` 逐条比对；不一致时以酒馆为准，并报告差异。
+- **`regex.run`**：调用酒馆原生的 `getRegexedString(text, placement, { isMarkdown, isPrompt, depth })`，返回结果。Studio 用它与 `shared/regex.js` 逐条比对；不一致时以酒馆为准，并报告差异。
 - **`render.preview`**：在酒馆页面里放一个隐藏的临时容器，结构与 `.mes .mes_text` 相同。写入 `messageFormatting` 的结果，等渲染插件接管。然后采样 iframe 高度若干次、收集 iframe 里的报错（同源，可以直接注入 4.4 的脚本），连同临时容器的 DOM 快照（`outerHTML`，限长）回传给 Studio。**不发消息，不写聊天。**
   - 截图：页面里的脚本拿不到浏览器截图能力。用户打开「允许调试与截图」并填了该酒馆的调试端口（第 2 节）时，伴侣程序经 CDP 按临时容器的位置截图（`Page.captureScreenshot` 的 `clip`）；没开时只回传 DOM、尺寸与报错，并在结果里注明「无截图」，不拿 html2canvas 之类的重绘结果冒充截图。
   - 需要先核实：酒馆助手是否会处理不在 `#chat` 里的 `pre`。小白X 导出的 `renderHtmlInIframe` 可以直接渲染任意容器里的 `pre`。不支持的渲染器明确返回 `unsupported`，不退回到别的方式。

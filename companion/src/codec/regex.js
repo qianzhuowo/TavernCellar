@@ -16,6 +16,8 @@ export { GLOBAL_REGEX_ID };
 export const REGEX_CODEC_VERSION = 1;
 
 const SPEC = { ...REGEX_SPEC, dir: '', re: /^(\d+)-([^/]*)\.json$/, rawPrefix: 'scripts' };
+/** Script file pattern of global regex (for assignScriptIds). */
+export const GLOBAL_REGEX_FILE_RE = SPEC.re;
 const OWNED_RE = /^\d+-[^/]*\.(json|replace\.txt)$/;
 
 export function ownsRegexFile(rel) {

@@ -42,7 +42,7 @@ characters/Alice/
 - 其他开场：新增一条就新建下一个编号的文件（如 `03.md`）；顺序只看编号。
 - 角色备注的深度、角色（system / user / assistant）在 `card.json` 的 `data.extensions.depth_prompt` 里，正文在 `depth_prompt.md`。
 - 角色绑定的世界书（`data.extensions.world`）是一个独立的世界书项（`items_list` 里会标出绑定关系），不在角色文件夹里。
-- 正则和脚本：文件名 `NN-名称`，**编号决定顺序**，名称只是方便辨认。改编号即调整顺序；`.json` 与 `.replace.txt`（或 `.js`）成对出现，删掉一对即删除该条，复制一对并改编号即新增。
+- 正则和脚本：文件名 `NN-名称`，**编号决定顺序**，名称只是方便辨认。改编号即调整顺序；`.json` 与 `.replace.txt`（或 `.js`）成对出现，删掉一对即删除该条，复制一对并改编号即新增。新增的正则 `.json` 不写 `id`，写回酒馆前会自动生成；复制别的正则时要删掉它的 `id`，否则两条同 `id`。
 
 ## 世界书
 

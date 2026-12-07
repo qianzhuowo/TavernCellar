@@ -36,7 +36,7 @@ export const useApp = defineStore('app', {
     online: false,
     /** first successful load done */
     ready: false,
-    /** @type {{port:number, workspace:string, defaultWorkspace:string, ui:{theme:string, density:string, wizardDone:boolean, messageLang:string, font:string, fontSize:number, wordCount:boolean, externalEditor:string}}|null} */
+    /** @type {{port:number, workspace:string, defaultWorkspace:string, ui:{theme:string, density:string, wizardDone:boolean, messageLang:string, font:string, fontSize:number, wordCount:boolean, externalEditor:string, historyAutoClean:boolean, historyMaxMB:number, historyKeepDays:number, aiWrite:boolean}, mcp?:{command:string, args:string[], env:Record<string,string>}}|null} */
     settings: null,
     /** @type {any} /api/status result */
     status: null,

@@ -6,7 +6,7 @@ when: 新建或修改世界书条目、条目不触发或触发太多、决定�
 ---
 ## 字段
 
-默认值以 `world-info.js:newWorldInfoEntryDefinition` 为准，中文名取自 `zh-cn.json`。
+默认值以 `world-info.js:newWorldInfoEntryDefinition` 为准，中文名取自 `zh-cn.json`。条目字段、默认值、位置和逻辑枚举在 ST 1.15 / 1.19、TT 2.4 一致，没有新增字段；全局默认设置（扫描深度、预算、递归、全词）也相同。本文下面的匹配、排序、递归、分组、粘滞规则同样三者一致（`checkWorldInfo`、`WorldInfoBuffer`、`WorldInfoTimedEffects`、`filterByInclusionGroups`），差异单独注明。
 
 | 字段 | 中文名 | 默认 | 作用 |
 |---|---|---|---|
@@ -78,6 +78,7 @@ when: 新建或修改世界书条目、条目不触发或触发太多、决定�
 - `order` **越大越优先**进预算：激活后按条目排序依次占用预算，不够时后面的先被丢掉。排序先按书（见下一条），同一组书内再按 `order` 从大到小（`getSortedEntries`）。在默认的「角色世界书优先」策略下，角色书的条目全部排在全局书之前。
 - 同一深度、同一角色的 @D 条目合成一条消息，内部同样按 `order` 从小到大排列。
 - 几本书之间的顺序：聊天世界书 → 用户设定世界书 → 角色与全局世界书（全局设置「插入策略」，默认角色世界书优先，`world_info_character_strategy`）。
+- 1.19 起，世界书编辑器的「应用当前排序」可以设起始值、步长和升序（`world-info.js` 中的 `wi_sort_start` / `wi_sort_step` / `wi_sort_ascending`），只是批量改写 `order` 的工具，规则不变。
 
 ## 递归
 
@@ -117,6 +118,7 @@ when: 新建或修改世界书条目、条目不触发或触发太多、决定�
 - 预算 = 全局「上下文百分比」（默认 25%）× 最大上下文，再受「Token预算上限」限制（`checkWorldInfo` 开头）。
 - 超出预算后，后续条目（排序靠后的）不再加入。勾了 `ignoreBudget` 的条目不受限制。
 - 条目写短，要触发的条目才会都进得去。
+- TT 2.4 中，`checkWorldInfo` 会批量预先计算 token 数（`getWorldInfoTokenPrefetchBatch`、`getTokenPrefixCountsAsync`），只是提速，判断条件与 ST 相同。
 
 ## 正文写法
 
@@ -130,7 +132,7 @@ when: 新建或修改世界书条目、条目不触发或触发太多、决定�
 ## 绑定与内嵌世界书
 
 - **角色绑定的世界书**：卡片 `data.extensions.world` 写着一本独立世界书的名字（界面上的「主要知识书」），另外还可以有附加书（`world_info.charLore`）。**运行时生效的是这一本**（`getCharacterLore`）。同一本书已经作为全局、聊天或用户设定世界书启用时会跳过，不重复加入。在工作区里，它是 `lorebooks/` 下（或项目文件夹里）的一个独立世界书项。
-- **卡内嵌世界书** `data.character_book`：V2 卡规范的副本，用来随卡分发。ST 运行时不直接读它。导入卡时，ST 提示用户「导入卡内世界书」，把它转成独立世界书并绑定（`importEmbeddedWorldInfo`）。ST 保存角色时，会用绑定的书重新生成这个副本（`src/endpoints/characters.js:convertWorldInfoToCharacterBook`）。
+- **卡内嵌世界书** `data.character_book`：V2 卡规范的副本，用来随卡分发。ST 运行时不直接读它。导入卡时，ST 提示用户「导入卡内世界书」，把它转成独立世界书并绑定（`importEmbeddedWorldInfo`）。ST 保存角色时，会用绑定的书重新生成这个副本（`src/endpoints/characters.js:convertWorldInfoToCharacterBook`，1.15 / 1.19 相同）。TT 2.4 由 Rust 后端做同一件事：保存角色表单时带 `materialize_primary_lorebook: true`，后端 `tt-application/src/services/character_service.rs:materialize_primary_lorebook_value` 调用 `lorebook_codec.rs:world_info_to_character_book` 重新生成；导出卡时也会刷新。差别是：世界书文件里有 `originalData` 时，TT 保留它的书级字段，只替换 `name` 和 `entries`；ST 整个重新生成。读不到绑定的书时，TT 报一条用户可见错误，按卡里原有副本保存。
 - 所以：写设定改**绑定的那本世界书**。内嵌副本在 ST 下次保存角色时会被覆盖。内嵌条目的字段也是另一套命名（`keys`、`secondary_keys`、`insertion_order`、`enabled`、`extensions.*`），不是上面的字段表。
 
 ## 工作区里的文件

@@ -32,6 +32,7 @@ import { RENDERER_EXTENSIONS, SELF_EXTENSION } from './render-host/session.js';
 /** 渲染方式 of the interface preview: the tavern's own display, 小白X, 酒馆助手. */
 const PREVIEW_RENDERERS = ['none', 'lwb', 'jsr'];
 import { serveTavernAssets } from './tavern-assets.js';
+import { testRegex } from './regex-test.js';
 
 export const SERVER_NAME = 'TavernCellar';
 export const SERVER_VERSION = '0.3.0';
@@ -166,13 +167,23 @@ function readCookie(req, name) {
 const UI_DEFAULTS = {
     theme: 'dark', density: 'comfortable', wizardDone: false, messageLang: 'zh', font: 'sans', fontSize: 15, wordCount: true, externalEditor: 'system',
     historyAutoClean: true, historyMaxMB: 50, historyKeepDays: 30,
+    aiWrite: true,
 };
 const UI_RULES = {
     theme: ['dark', 'light'], density: ['comfortable', 'compact'], wizardDone: [true, false], messageLang: ['zh', 'en'],
     font: ['sans', 'serif', 'mono'], fontSize: [13, 14, 15, 16, 17, 18, 20], wordCount: [true, false], externalEditor: ['system', 'vscode'],
     // 版本历史的自动清理 (docs/versioning.md §7.1)
     historyAutoClean: [true, false], historyMaxMB: [20, 50, 100, 200, 500], historyKeepDays: [7, 14, 30, 60, 90],
+    // 允许 AI 修改工作区 (docs/mcp.md §6)
+    aiWrite: [true, false],
 };
+/** Workspace writes an AI client (`cellar mcp`, header X-Cellar-Client: mcp) may make while 允许 AI 修改工作区 is on. */
+const AI_WRITE_ROUTES = new Set([
+    'PUT /api/item/file', 'POST /api/item/file/delete', 'POST /api/item/entries', 'POST /api/create', 'POST /api/item/undo',
+    'POST /api/history/commit', 'POST /api/history/restore',
+]);
+/** What an AI client may call at all: reading, the writes above, regex tests. Syncing, publishing, settings are the user's. */
+const AI_READ_ROUTES = new Set(['GET /api/status', 'POST /api/item', 'POST /api/item/files', 'POST /api/item/file', 'POST /api/history', 'POST /api/history/diff', 'POST /api/regex/test']);
 /** Automatic history cleanup: first check a minute after start, then twice a day. */
 const HISTORY_CLEAN_FIRST_MS = 60 * 1000;
 const HISTORY_CLEAN_EVERY_MS = 12 * 60 * 60 * 1000;
@@ -624,6 +635,15 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
     }
 
     /** Control API access: CLI / desktop main process with the internal token (no Origin), or the Studio page (same origin + session cookie). */
+    /** AI clients reach only their tools' routes; writes also need 允许 AI 修改工作区. */
+    function assertAiMayCall(route) {
+        if (AI_WRITE_ROUTES.has(route)) {
+            if (!{ ...UI_DEFAULTS, ...config.ui }.aiWrite) throw new ProtocolError(ERR.TAVERN_DISABLED, '用户已在 Cellar Studio 设置「AI 工具」里关闭了「允许 AI 修改工作区」；需要修改时请用户打开它');
+        } else if (!AI_READ_ROUTES.has(route)) {
+            throw new ProtocolError(ERR.TAVERN_DISABLED, `${route} 只能由用户在 Cellar Studio 里操作`);
+        }
+    }
+
     function authorize(req) {
         const origin = req.headers.origin;
         const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
@@ -768,6 +788,8 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
             'POST /api/item/files': b => engine.itemFiles(b.path),
             'POST /api/item/file': b => engine.readItemFile(b.path, b),
             'PUT /api/item/file': b => engine.writeItemFile(b.path, b),
+        'POST /api/item/file/delete': b => engine.deleteItemFile(b.path, b),
+        'POST /api/regex/test': b => testRegex(engine, b),
         'POST /api/auto-sync': b => engine.setAutoSync(b.path, b),
         'POST /api/unbind': b => engine.unbind(b.path, b),
         'POST /api/remove': b => engine.remove(b.path, { keepFiles: Boolean(b.keepFiles) }),
@@ -849,10 +871,14 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
                 res.end(body);
                 return;
             }
-            const handler = routes[`${req.method} ${path}`];
-            if (!handler) throw new ProtocolError(ERR.NOT_FOUND, `No route ${req.method} ${path}`);
+            const route = `${req.method} ${path}`;
+            const handler = routes[route];
+            if (!handler) throw new ProtocolError(ERR.NOT_FOUND, `No route ${route}`);
+            const fromAi = req.headers['x-cellar-client'] === 'mcp';
+            if (fromAi) assertAiMayCall(route);
             const body = req.method === 'POST' || req.method === 'PUT' ? await readJsonBody(req) : {};
             const result = await handler(body);
+            if (fromAi && AI_WRITE_ROUTES.has(route)) log(`AI: ${route} ${body.path ?? ''}${body.file ? `/${body.file}` : ''}`);
             send(200, { ok: true, result });
             if (req.method !== 'GET') emit('status', { reason: path });
         } catch (error) {

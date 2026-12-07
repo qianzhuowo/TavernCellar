@@ -1,7 +1,7 @@
-// Tavern regex semantics (src/render/regex.js) against behaviour read from SillyTavern 1.15.0 engine.js / utils.js.
+// Tavern regex semantics (shared/regex.js) against behaviour read from SillyTavern 1.15.0 engine.js / utils.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { regexFromString, runRegexScript, getRegexedString, regexStages, substituteMacros, compileFind, PLACEMENT } from '../src/render/regex.js';
+import { regexFromString, runRegexScript, getRegexedString, regexStages, substituteMacros, compileFind, PLACEMENT } from '../../shared/regex.js';
 
 const script = (over) => ({ findRegex: '', replaceString: '', trimStrings: [], placement: [PLACEMENT.AI_OUTPUT], disabled: false, markdownOnly: false, promptOnly: false, ...over });
 

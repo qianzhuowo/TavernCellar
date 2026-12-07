@@ -320,6 +320,19 @@ export class Workspace {
         await atomicWrite(this.#itemFile(path, rel), content);
     }
 
+    /** Adds a file to an item folder, creating its folders (e.g. a new `alternate_greetings/03.md`). */
+    async createItemFile(path, rel, content) {
+        const abs = this.#itemFile(path, rel);
+        await mkdir(dirname(abs), { recursive: true });
+        await atomicWrite(abs, content);
+    }
+
+    /** Deletes one file of an item folder; folders it leaves empty go too. */
+    async deleteItemFile(path, rel) {
+        await rm(this.#itemFile(path, rel), { force: true });
+        await pruneEmptyDirs(this.resolveInside(path));
+    }
+
     // ---- avatar of a card not in any tavern yet (docs/workspace-format.md 待用头像) ----
 
     /** The picture an unbound card gets as its avatar when first published (PNG bytes), or null. */

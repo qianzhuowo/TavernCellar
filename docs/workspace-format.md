@@ -94,7 +94,7 @@ characters/Alice/
 - 备用开场白按文件名中的数字排序；空数组记录在元数据中，以便与“没有该字段”区分。
 - V1 顶层镜像字段（`description`、`personality`、`scenario`、`first_mes`、`mes_example`，以及 `creatorcomment` ↔ `data.creator_notes`）：取出时若与 `data.*` 相同，就从 `card.json` 中省略并记录在元数据里，写回时自动与 `data.*` 保持一致；若不同则原样保留在 `card.json` 中。
 - 换行：原值不含 `\r` 时，写回前把编辑器产生的 `\r\n` 规范为 `\n`；原值含 `\r` 时原样保留。
-- 正则与脚本：文件名 `NN-名称`，**编号决定顺序**，名称只是方便辨认（取自 scriptName / name）。改编号即调整顺序；删掉一对文件即删除该条；复制一对并改编号即新增。`.json` 里仍可修改其他参数（禁用、作用范围等）。
+- 正则与脚本：文件名 `NN-名称`，**编号决定顺序**，名称只是方便辨认（取自 scriptName / name）。改编号即调整顺序；删掉一对文件即删除该条；复制一对并改编号即新增。`.json` 里仍可修改其他参数（禁用、作用范围等）。新增的正则 `.json` 可以不写 `id`（或写空字符串）：写回酒馆前自动生成一个 UUID 并写进文件（酒馆按 `id` 识别脚本，合并也按它对齐，见 `codec/character-parts.js` 的 `assignScriptIds`）；复制一对时要删掉原来的 `id`，否则两条同 `id`。
 - 酒馆助手有三种存储形态：对象 `tavern_helper: { scripts, variables }`、键值对数组 `tavern_helper: [["scripts", …], ["variables", …]]`、旧版 `TavernHelper_scripts: […]`。取出时记录形态（元数据 `helper`），写回时按原形态还原；`tavern_helper` 中的其他键留在 `card.json`。
 - 无法识别的形态（例如数组中有非对象元素、脚本 content 不是字符串）整段原样留在 `card.json`，不拆分。
 - 酒馆助手与小白X的数据**只在非空时**拆出：空脚本列表、空变量对象、空模板不生成文件，原样留在 `card.json`。小白X 无法识别的形态同样留在 `card.json`；`xiaobaix-tasks` 中 `tasks` 以外的键也留在那里。

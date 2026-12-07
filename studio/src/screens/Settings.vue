@@ -346,10 +346,14 @@ const copyMcp = async (/** @type {string} */ text) => { await copyText(text); ui
 
     <section id="set-ai" class="set-sec card">
       <h3><Icon name="code" />AI 工具（MCP）</h3>
-      <p class="faint lan-note">让 VS Code 里的 AI（LimCode、Claude Code、Copilot 等）查阅写卡指南、读工作区里的卡与世界书。在 AI 客户端的 MCP 设置里新建一个 stdio 服务，名称填 <code>cellar</code>，再把下面三项填进去。用的时候需要开着 Cellar Studio。</p>
+      <p class="faint lan-note">让 VS Code 里的 AI（LimCode、Claude Code、Copilot 等）查阅写卡指南、读写工作区里的卡与世界书、试正则。在 AI 客户端的 MCP 设置里新建一个 stdio 服务，名称填 <code>cellar</code>，再把下面三项填进去。用的时候需要开着 Cellar Studio。</p>
       <div v-for="row in mcpRows" :key="row.label" class="set-row">
         <div class="set-label"><div>{{ row.label }}</div><div class="faint mono" style="word-break: break-all">{{ row.value }}</div></div>
         <div class="set-ctl"><button class="btn sm" @click="copyMcp(row.value)"><Icon name="copy" size="sm" />复制</button></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><div>允许 AI 修改工作区</div><div class="faint">AI 的修改只进草稿，可以在检查栏里撤回；同步到酒馆、发布、改设置始终由你自己做。关闭后 AI 只能查阅</div></div>
+        <div class="set-ctl"><Toggle :model-value="app.settings.ui.aiWrite" @update:model-value="(v) => app.saveUi({ aiWrite: v })" /></div>
       </div>
     </section>
 

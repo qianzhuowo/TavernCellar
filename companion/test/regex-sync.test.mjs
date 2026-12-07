@@ -46,6 +46,15 @@ test('global regex item: checkout, edit the files, sync; tavern edit of another 
         // catalog of kind regex lists the single global item, marked as checked out
         const cat = await api('/api/catalog', { kind: 'regex' });
         assert.deepEqual(cat.result.items.map(i => [i.id, i.checkedOut]), [['global', 'regex/global']]);
+
+        // a script added by hand without an id gets one in its file before the tavern sees it
+        await writeFile(join(folder, '03-New.json'), JSON.stringify({ scriptName: 'New', findRegex: '/a/', placement: [2], disabled: false }));
+        await writeFile(join(folder, '03-New.replace.txt'), 'b');
+        assert.equal((await api('/api/sync', { path: 'regex/global' })).ok, true);
+        const { id } = JSON.parse(await readFile(join(folder, '03-New.json'), 'utf8'));
+        assert.match(id, /^[0-9a-f-]{36}$/);
+        assert.equal(tavern.store.regex.get('global').scripts[2].id, id);
+        assert.equal((await api('/api/sync', { path: 'regex/global' })).result.result, 'up-to-date', 'the id is kept, not drawn again');
     } finally {
         tavern.close();
         await server.close();

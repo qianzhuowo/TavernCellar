@@ -14,6 +14,9 @@ import { newItem } from './defaults.js';
 import { readImportFile } from './import-files.js';
 import { CODECS, codecFor } from './codec/index.js';
 import { assignEntryUids } from './codec/lorebook.js';
+import { REGEX_SPEC, assignScriptIds } from './codec/character-parts.js';
+import { GLOBAL_REGEX_FILE_RE } from './codec/regex.js';
+import { randomUUID } from 'node:crypto';
 import { CHARACTER_PARTS, META_FILE as ITEM_META_FILE, migrateExclude, omitParts, presentParts, restoreParts } from './codec/character.js';
 import { detectFrameworks } from './codec/frameworks.js';
 import { assemble, changedSlots, merge3, sameSlot as same, slotLabel, slotRows, slotsOf } from './codec/slots.js';
@@ -90,12 +93,15 @@ export class SyncEngine {
     }
 
     /**
-     * Writes the uids encoding gives hand-written lorebook entries into their files (codec/lorebook.js
-     * assignEntryUids). Called before data goes to a tavern: from then on the uid is the entry's identity there.
+     * Gives hand-written parts their identity in the files before data goes to a tavern, where from then on it
+     * identifies them: lorebook entries their uid (codec/lorebook.js assignEntryUids), regex scripts of a card or the
+     * global list their id (codec/character-parts.js assignScriptIds).
      */
-    async #persistEntryUids(item) {
-        if (item.kind !== 'lorebook') return;
-        const assigned = assignEntryUids(await this.ws.readItemFiles(item.path));
+    async #persistIdentities(item) {
+        const files = () => this.ws.readItemFiles(item.path);
+        const assigned = item.kind === 'lorebook' ? assignEntryUids(await files())
+            : item.kind === 'character' ? assignScriptIds(await files(), REGEX_SPEC.re, randomUUID)
+                : item.kind === 'regex' ? assignScriptIds(await files(), GLOBAL_REGEX_FILE_RE, randomUUID) : {};
         for (const [rel, text] of Object.entries(assigned)) await this.ws.writeItemFile(item.path, rel, text);
     }
 
@@ -209,30 +215,60 @@ export class SyncEngine {
     }
 
     /**
-     * Replaces an existing file when it still has `hash` (else `conflict`). The item is then re-read exactly as after
-     * an external edit (auto-sync included); a file that no longer parses marks the item invalid, as in VS Code.
+     * Replaces an existing file when it still has `hash` (else `conflict`); without `hash` the file is new and must
+     * not exist yet. The item is then re-read exactly as after an external edit (auto-sync included); a file that no
+     * longer parses marks the item invalid, as in VS Code.
      */
     async writeItemFile(path, { file, text, hash } = {}) {
         const item = this.requireItem(path);
         if (typeof text !== 'string') throw new ProtocolError(ERR.BAD_REQUEST, 'text must be a string');
-        if (file === ITEM_META_FILE) throw new ProtocolError(ERR.BAD_REQUEST, `${ITEM_META_FILE} 由 TavernCellar 维护，不能在这里编辑`);
+        this.#assertEditableFile(file);
         const written = await this.withLock(item.path, async () => {
-            const current = await this.#itemFileText(item, file);
-            if (hash !== await hashData(current)) throw new ProtocolError(ERR.CONFLICT, `${file} 在别处被修改了`, { hash: await hashData(current) });
-            await this.#undoable(item, () => this.ws.writeItemFile(item.path, file, text), { mergeable: true });
+            if (hash === undefined || hash === null) {
+                if (await this.#fileText(item, file) !== null) throw new ProtocolError(ERR.CONFLICT, `${item.path}/${file} 已存在；要修改它请先读取，带上 hash`);
+                await this.#undoable(item, () => this.ws.createItemFile(item.path, file, text));
+            } else {
+                await this.#assertFileHash(item, file, hash);
+                await this.#undoable(item, () => this.ws.writeItemFile(item.path, file, text), { mergeable: true });
+            }
             return { path: item.path, file, hash: await hashData(text) };
         });
         await this.onFilesChanged(item.path);
         return { ...written, error: this.local.get(item.path)?.error ?? null };
     }
 
-    async #itemFileText(item, file) {
-        let text;
+    /** Deletes a file that still has `hash` (an alternate greeting, an entry, a regex pair's half, a note). */
+    async deleteItemFile(path, { file, hash } = {}) {
+        const item = this.requireItem(path);
+        this.#assertEditableFile(file);
+        await this.withLock(item.path, async () => {
+            await this.#assertFileHash(item, file, hash);
+            await this.#undoable(item, () => this.ws.deleteItemFile(item.path, file));
+        });
+        await this.onFilesChanged(item.path);
+        return { path: item.path, file, error: this.local.get(item.path)?.error ?? null };
+    }
+
+    #assertEditableFile(file) {
+        if (file === ITEM_META_FILE) throw new ProtocolError(ERR.BAD_REQUEST, `${ITEM_META_FILE} 由 TavernCellar 维护，不能在这里编辑`);
+    }
+
+    async #assertFileHash(item, file, hash) {
+        const current = await this.#itemFileText(item, file);
+        if (hash !== await hashData(current)) throw new ProtocolError(ERR.CONFLICT, `${file} 在别处被修改了`, { hash: await hashData(current) });
+    }
+
+    /** A file's text, or null when it does not exist. */
+    async #fileText(item, file) {
         try {
-            text = await this.ws.readItemFile(item.path, file);
+            return await this.ws.readItemFile(item.path, file);
         } catch (error) {
             throw new ProtocolError(ERR.BAD_REQUEST, error.message);
         }
+    }
+
+    async #itemFileText(item, file) {
+        const text = await this.#fileText(item, file);
         if (text === null) throw new ProtocolError(ERR.NOT_FOUND, `${item.path}/${file} 不存在`);
         return text;
     }
@@ -579,7 +615,7 @@ export class SyncEngine {
 
     async #syncLocked(item, targetId, binding, link, force, attempt = 0) {
         const state = this.ws.getSyncState(item.path, targetId) ?? {};
-        await this.#persistEntryUids(item);
+        await this.#persistIdentities(item);
         const local = await this.encodeItem(item);
         if (local.hash === state.base && !force) {
             // Nothing to send: workspace and tavern agree on the last written version, so earlier sync warnings go.
@@ -1364,7 +1400,7 @@ export class SyncEngine {
         }
         this.#assertCanWrite(target.id);
         return this.withLock(path, async () => {
-            await this.#persistEntryUids(item);
+            await this.#persistIdentities(item);
             const local = await this.encodeItem(item);
             const data = item.kind === 'character' ? renameCharacter(local.data, name) : local.data;
             const id = item.kind === 'preset' ? `${(await this.decodeOptions(item)).apiId ?? 'openai'}/${name}` : item.kind === 'character' ? undefined : name;

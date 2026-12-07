@@ -6,11 +6,11 @@ when: 新建或修改正则脚本、正则不生效或误伤、要决定正则�
 ---
 ## 字段
 
-数据结构见 `public/scripts/char-data.js:RegexScriptData`，编辑器在 `public/scripts/extensions/regex/index.js`，执行在 `engine.js`。中文名取自 `zh-cn.json`。
+数据结构见 `public/scripts/char-data.js:RegexScriptData`，编辑器在 `public/scripts/extensions/regex/index.js`，执行在 `engine.js`。中文名取自 `zh-cn.json`。字段、取值和执行规则在 ST 1.15 / 1.19、TT 2.4 一致（1.15 与 1.19 的 `engine.js` 完全相同；TT 2.4 没有新增字段），差异只在 TT 的执行方式，见「三条路」末尾。
 
 | 字段 | 中文名 | 说明 |
 |---|---|---|
-| `id` | — | UUID。工作区按它合并，新建时生成一个新的 |
+| `id` | — | UUID。工作区按它合并。新建时不写，伴侣程序写回前会自动生成并写进文件（`companion/src/codec/character-parts.js:assignScriptIds`）。ST 1.15 / 1.19、TT 2.4 自己也会在迁移、渲染时补缺失的 id（`index.js:migrateSettings`、`renderScript`） |
 | `scriptName` | 脚本名称 | 不能为空 |
 | `findRegex` | 查找正则表达式 | `/pattern/flags` 写法，见「查找与替换」 |
 | `replaceString` | 替换为 | 可以用 `{{match}}`、`$1`、`$<name>` 和宏 |
@@ -45,6 +45,7 @@ when: 新建或修改正则脚本、正则不生效或误伤、要决定正则�
   - 想把显示美化、换成界面 → 仅格式显示。
   - 想在上下文里删掉或缩短内容（旧楼层的状态栏、HTML、思维链）、省 token → 仅格式提示词，加深度限制。
   - 想永久清理 AI 输出里的固定垃圾（比如多余的前缀）→ 都不勾。务必写得精确，因为这条路无法还原。
+- TT 2.4 中，显示和拼提示词这两处改为批量异步执行（`engine.js:getRegexedStringBatchAsync`），能移植的脚本放到 V8 worker 里跑（`tauri/regex/v8-regex-worker-client.js`），结果和顺序与 ST 相同。单条脚本超过 1.5 秒（`REGEX_EXECUTION_TIMEOUT_MS`）会被判超时，本次会话内暂停，并弹窗让用户选择「Allow anyway」。所以在 TT 里，回溯爆炸的正则不会卡死界面，但会突然失效。写入存档那条路仍是同步的 `getRegexedString`。
 
 ## 深度
 
@@ -87,7 +88,7 @@ when: 新建或修改正则脚本、正则不生效或误伤、要决定正则�
 | 预设 | 预设正则脚本 | 预设的 `extensions.regex_scripts` | 使用该预设时 | 用户允许过该预设（`preset_allowed_regex`） |
 | 角色 | 局部正则脚本 | 卡片 `data.extensions.regex_scripts` | 当前角色 | 用户允许过该角色（`character_allowed_regex`，按头像文件名记录） |
 
-- **执行顺序：全局 → 预设 → 角色**（`getRegexScripts` 按 `SCRIPT_TYPES` 的键顺序执行），每类内部按列表顺序执行。
+- **执行顺序：全局 → 预设 → 角色**（`getRegexScripts` 按 `SCRIPT_TYPES` 的键顺序执行），每类内部按列表顺序执行。ST 1.15 / 1.19、TT 2.4 一致，许可记录方式也相同。
 - 角色正则在用户打开聊天时弹窗请求许可（`index.js:checkCharEmbeddedRegexScripts`）。用户拒绝或者没看到弹窗时，角色正则**不会执行**，而且没有任何报错。卡片说明或开场白里应该提醒用户允许。
 - 随卡分发的效果（界面、清理）放角色正则。用户自己通用的清理放全局正则。不要把某张卡专用的正则写进全局。
 - 卡片的正则写得要具体（带专用标记、作用范围只选需要的），不要误伤其他内容和开场白。
@@ -123,7 +124,8 @@ regex/global/
 
 规则：
 - **文件名开头的编号决定顺序**，名称只是方便辨认。改编号就是调整顺序。
-- 新增一条：同时新建一对 `.json` 和 `.replace.txt`，编号放在想要的位置。`.json` 里写一个新的 UUID 作为 `id`，补齐字段（`trimStrings: []`，`placement` 数组，`markdownOnly`/`promptOnly`/`runOnEdit`/`disabled` 布尔值，`substituteRegex: 0`，`minDepth`/`maxDepth` 为 null）。
+- 新增一条：同时新建一对 `.json` 和 `.replace.txt`，编号放在想要的位置。`.json` 里不写 `id`（或写空串），写回酒馆前会自动生成并写回文件。其余字段补齐（`trimStrings: []`，`placement` 数组，`markdownOnly`/`promptOnly`/`runOnEdit`/`disabled` 布尔值，`substituteRegex: 0`，`minDepth`/`maxDepth` 为 null）。
+- 复制已有的一对来改时，**删掉副本 `.json` 里的 `id`**，否则两条同 id：酒馆按 id 认脚本（`regex/index.js` 的 `getScriptType`、编辑器、正则调试器），会把两条当成一条。
 - 删除一条：删掉那一对文件。
 - `.json` 是普通 JSON，`findRegex` 里的反斜杠要写两次（`"\\s"`）。`.replace.txt` 是原文，不需要转义。
 - 工具列表里有 `regex_test` 时，改完用它检查「写入存档 / 显示 / 发给 AI」三栏的结果。
