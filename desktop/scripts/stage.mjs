@@ -26,6 +26,7 @@ await copy('desktop/main.cjs');
 await copy('desktop/preload.cjs');
 await copy('desktop/assets');
 await copy('companion/src');
+await copy('companion/knowledge');
 await copy('companion/package.json');
 await copy('shared');
 await copy('studio/dist');

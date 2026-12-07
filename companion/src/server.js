@@ -35,6 +35,18 @@ import { serveTavernAssets } from './tavern-assets.js';
 
 export const SERVER_NAME = 'TavernCellar';
 export const SERVER_VERSION = '0.3.0';
+
+/**
+ * How an AI client starts `cellar mcp` with this very program (docs/mcp.md §3): the running executable and this
+ * package's cli.js. In the desktop app that executable is Electron, which runs as plain Node with ELECTRON_RUN_AS_NODE
+ * (cli.js loads from app.asar as it is). CELLAR_HOME is passed on when set, so the server finds the same config.
+ */
+export function mcpLaunch() {
+    const env = {};
+    if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+    if (process.env.CELLAR_HOME) env.CELLAR_HOME = process.env.CELLAR_HOME;
+    return { command: process.execPath, args: [fileURLToPath(new URL('./cli.js', import.meta.url)), 'mcp'], env };
+}
 export const STUDIO_PATH = '/studio/';
 
 /** Folder served at /studio/: the built Studio UI when present, otherwise the prototype. */
@@ -545,7 +557,7 @@ export async function startServer({ config, workspace, log: baseLog = console.lo
     }
 
     function settings() {
-        return { port, workspace: workspace.root, defaultWorkspace: defaultWorkspaceDir(), ui: { ...UI_DEFAULTS, ...config.ui } };
+        return { port, workspace: workspace.root, defaultWorkspace: defaultWorkspaceDir(), ui: { ...UI_DEFAULTS, ...config.ui }, mcp: mcpLaunch() };
     }
 
     async function setSettings(body) {

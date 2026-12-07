@@ -1,3 +1,9 @@
+---
+id: card-ui/debugging
+title: 界面实测与写回
+summary: 用 CDP 连接 TT / ST 实测高度、截图、交互，在线改角色正则，离线写回 PNG
+when: Cellar 的预览工具覆盖不到、需要在真实酒馆里实测时
+---
 # 实测与写回
 
 ## 1. 连接页面（CDP）
@@ -132,5 +138,5 @@ function patchCard(file, mutate) {
 
 ## 5. 给 Cellar Studio「界面预览」与 AI 调试工具
 
-预览、元素检查、截图与 AI 工具的设计见 `docs/ui-preview.md`。Cellar 的预览工具（`preview.render`、`preview.capture`、`preview.inspect`、`preview.logs`、`regex.test`）可用时优先用工具；工具覆盖不到（例如点击交互、真实酒馆里的高度循环）时，再按本文第 1–3 节直接连 CDP。
+预览、元素检查、截图与 AI 工具的设计见 `docs/ui-preview.md`。Cellar 的 MCP 工具（`preview_render`、`preview_capture`、`preview_logs`、`regex_test`，见 `docs/mcp.md` §5）可用时优先用工具；工具覆盖不到（例如点击交互、真实酒馆里的高度循环）时，再按本文第 1–3 节直接连 CDP。
 

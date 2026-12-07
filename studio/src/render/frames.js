@@ -1,5 +1,5 @@
 // Code blocks → sandboxed iframes, imitating how 酒馆助手 (JSR) or 小白X (LWB) take over a formatted message, plus the
-// parent-side bookkeeping (one state per iframe). Detection and shell rules: .agents/skills/card-ui/references/rendering.md
+// parent-side bookkeeping (one state per iframe). Detection and shell rules: companion/knowledge/card-ui/rendering.md
 // §5–6; this is our own implementation of the described behaviour, not their code (docs/ui-preview.md §10).
 import { frameBootstrap } from './bootstrap.js';
 

@@ -1,3 +1,9 @@
+---
+id: card-ui/rendering
+title: 渲染事实：ST / TT 原生管线与酒馆助手、小白X
+summary: ST 消息显示管线、HTML 白名单、Markdown 的坑、代码块实体、酒馆助手 / 小白X / TT 的 iframe 机制与高度循环
+when: 界面显示得和预期不一样、要判断一段 HTML 在酒馆里会变成什么样时
+---
 # 渲染事实：ST / TT 原生管线与 JSR、小白X
 
 版本：ST 1.15（DOMPurify 3.2、showdown 2.1）、TT 2.4.0、JS-Slash-Runner（JSR）4.12、LittleWhiteBox（小白X，LWB）3.3。
@@ -130,4 +136,4 @@ showdown 把代码里的 `&` 转成 `&amp;`、`<` 转成 `&lt;`，ST 随后又�
 
 - 根布局只用固定像素、内容自然高度或 `aspect-ratio`。
 - 需要视口高度时，用 JSR 的 `min-height:…vh`（会被换成 px）。
-- 弹窗、大图挂到父页面（同源时可以），见 `patterns.md`。
+- 弹窗、大图挂到父页面（同源时可以），见 `card-ui/patterns`。

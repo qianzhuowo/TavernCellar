@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /** cellar — TavernCellar companion CLI. Run `cellar help` for usage. */
-import { basename, resolve } from 'node:path';
-import { readFile, stat } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
+import { appendFile, readFile, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { configPath, defaultWorkspaceDir, loadConfig, saveConfig } from './config.js';
+import { cellarHome, configPath, defaultWorkspaceDir, loadConfig, saveConfig } from './config.js';
 import { Workspace } from './workspace/workspace.js';
 import { startServer, STUDIO_PATH } from './server.js';
 import { detectTaverns } from './detect.js';
 import { detectTtDataRoot, resolveLocations } from './taverns/locations.js';
 import { CHARACTER_PARTS } from './codec/character.js';
+import { callApi, NotRunningError } from './client.js';
+import { serveStdio } from './mcp/server.js';
+import { createTools } from './mcp/tools.js';
 
 const USAGE = `TavernCellar 伴侣程序
 
@@ -78,6 +81,9 @@ const USAGE = `TavernCellar 伴侣程序
                                           预览的是酒馆里的内容，工作区未同步的修改先 cellar sync；不发给模型、不写聊天
                                           --input 作为附加指令加在末尾并参与世界书扫描；--full 打印完整提示词
 
+AI 工具:
+  cellar mcp                            以 stdio 提供 MCP 服务，给 VS Code 等 AI 客户端用（知识库、读工作区；见 docs/mcp.md）
+
 配置文件: ${configPath()}`;
 
 function parseArgs(argv) {
@@ -105,23 +111,7 @@ function parseParts(value) {
     return String(value).split(',').map(s => s.trim()).filter(Boolean);
 }
 
-async function api(config, method, path, body) {
-    let res;
-    try {
-        res = await fetch(`http://127.0.0.1:${config.port}${path}`, {
-            method,
-            headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
-            body: body === undefined ? undefined : JSON.stringify(body),
-        });
-    } catch {
-        throw new NotRunningError(`无法连接伴侣程序（127.0.0.1:${config.port}）。请先运行 cellar serve`);
-    }
-    const json = await res.json();
-    if (!json.ok) throw new Error(`${json.error?.code}: ${json.error?.message}`);
-    return json.result;
-}
-
-class NotRunningError extends Error {}
+const api = (config, method, path, body) => callApi(config, method, path, body);
 
 function formatHistory({ versions, deployed }) {
     if (!versions.length) return '（还没有版本）';
@@ -566,6 +556,16 @@ async function main() {
             const r = await api(config, 'POST', '/api/preview', { target, input: typeof flags.input === 'string' ? flags.input : undefined });
             if (flags.json) { print(r); return; }
             console.log(formatPreview(r, Boolean(flags.full)));
+            return;
+        }
+        case 'mcp': {
+            // MCP server on stdio for AI clients (docs/mcp.md). Config is re-read per call: the companion may restart or
+            // change port while the client keeps this process. Nothing is written to stdout except protocol messages.
+            const logFile = join(cellarHome(), 'mcp.log');
+            const log = line => appendFile(logFile, `[${new Date().toISOString()}] ${line}\n`).catch(() => {});
+            log('started');
+            await serveStdio(createTools({ config: loadConfig }), { log });
+            log('stopped');
             return;
         }
         case 'help':

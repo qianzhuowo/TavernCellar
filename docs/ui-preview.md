@@ -1,7 +1,7 @@
 # 界面预览与调试（设计）
 
 > 状态：7.1 已实施（正则语义、渲染内核、角色卡「界面预览」页签、调试端口开关），7.2 起为设计。对应 [ROADMAP](ROADMAP.md) 阶段 7。
-> 渲染事实（ST / tt 管线、酒馆助手与小白X 的 iframe 机制、写法规则）见仓库 skill `.agents/skills/card-ui/`。本文只记录 Cellar 怎么实现预览与调试，不重复那些事实。
+> 渲染事实（ST / tt 管线、酒馆助手与小白X 的 iframe 机制、写法规则）见 AI 知识库 `companion/knowledge/card-ui/`（仓库 skill `.agents/skills/card-ui/` 是它的入口）。本文只记录 Cellar 怎么实现预览与调试，不重复那些事实。
 
 ## 1. 目标与范围
 

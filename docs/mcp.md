@@ -1,6 +1,6 @@
 # AI 工具（MCP 服务，设计）
 
-> 状态：设计，未实施。对应 [ROADMAP](ROADMAP.md) 阶段 6 的「MCP 服务」与阶段 7.6「AI 调试工具」（`docs/ui-preview.md` §9）。
+> 状态：M1 实施中（`cellar mcp`、知识库、工作区读工具、Studio 设置里的启动配置），M2 起为设计。对应 [ROADMAP](ROADMAP.md) 阶段 6 的「MCP 服务」与阶段 7.6「AI 调试工具」（`docs/ui-preview.md` §9）。
 > 首个验证客户端是 VS Code 扩展 LimCode test；按 MCP 标准实现，其他客户端（Claude Code、Codex、Copilot 智能体模式等）同样可用。
 
 ## 1. 目标与范围
@@ -49,13 +49,14 @@ LimCode test ──stdio(JSON-RPC)──► cellar mcp（独立 Node 进程，�
   - 伴侣程序、Studio 重启时 MCP 连接不断，下一次调用自动连上（每次调用单独发 HTTP 请求）；
   - 一切业务逻辑仍只在伴侣程序里一份，MCP 只是外壳（`ui-preview.md` §9）。
 - 伴侣程序没在运行时，除知识库外的工具都返回错误「没连上 TavernCellar：请先打开 Cellar Studio（或运行 `cellar serve`）」。不自动替用户启动。
+- 日志写 `~/.tavern-cellar/mcp.log`（`CELLAR_HOME` 下），stdout 只输出协议消息。
 - **协议实现**：自己写最小的 stdio JSON-RPC（换行分隔），只实现 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`，不引入 `@modelcontextprotocol/sdk`（它连带 zod 等依赖，而我们只用到这几条消息）。协议版本按客户端请求的版本协商，支持 `2025-06-18` 与 `2025-03-26`。initialize 结果里也给一段简短的 `instructions`（支持它的客户端能用上），内容就是「先调 `cellar_docs_index`」。
 - **桌面安装版怎么启动**：用户机器上不一定有 Node。Electron 的可执行文件在环境变量 `ELECTRON_RUN_AS_NODE=1` 下就是一个 Node：
   - 命令：`<安装目录>\Cellar Studio.exe`
   - 参数：`<安装目录>\resources\app.asar\companion\src\cli.js mcp`
   - 环境变量：`ELECTRON_RUN_AS_NODE=1`
 
-  实施时先核实两点：Node 模式下能否从 `app.asar` 里加载 ESM，以及单实例锁不受影响（Node 模式不走 `main.cjs`，按理不受影响）。不行就在打包时把 `companion/` 解包（`asarUnpack`）。
+  已实测：Node 模式下 `cli.js` 直接从 `app.asar` 加载运行（Electron 33 / Node 20.18），不走 `main.cjs`，与正在运行的 Studio 互不影响。命令与参数由伴侣程序按当前运行的程序给出（`mcpLaunch()`，`GET /api/settings` 的 `mcp`），源码运行时就是 `node` 加仓库里的 `cli.js`。知识库随打包复制（`desktop/scripts/stage.mjs`）。
 - **源码运行**：命令 `node`，参数 `<仓库>\companion\src\cli.js mcp`。
 - Studio 设置新增「AI 工具（MCP）」一节：显示本机对应的命令、参数、环境变量，带「复制」按钮；另有 §6 的写入开关。用户把这三项填进 LimCode 的 MCP 设置页（stdio）。
 
@@ -232,6 +233,5 @@ desktop/main.cjs              截图结果返回给页面（现有 capture-rect 
 
 ## 10. 待定事项
 
-- 安装版用 `ELECTRON_RUN_AS_NODE` 从 `app.asar` 启动 `cellar mcp` 是否可行（§3）；不行则 `asarUnpack` companion。
 - 预览稳定判定的等待时长是否需要按卡调整（先用固定 3 秒采样，实测后再定）。
 - 是否给 LimCode 等支持 skill 的客户端额外生成一个入口 skill（只写「先调 `cellar_docs_index`」）。目前靠工具描述与 `instructions` 足够，等实测发现 AI 不会先查目录再加。

@@ -1,3 +1,9 @@
+---
+id: card-ui/patterns
+title: 界面实现路线与写法
+summary: 原生 / 正则 / iframe 三条路线的选择、正则模板、iframe 界面的布局与脚本写法清单、开场白
+when: 动手写开场白界面、状态栏、正则美化之前
+---
 # 实现路线与写法
 
 ## 1. 选路线
@@ -81,7 +87,7 @@ Tips: 一句话
 3. **替换串里避开 `$数字` 和 `{{…}}`**：JS 正则替换里的 `'$1'` 会被正则引擎吞掉；`{{…}}` 可能被当成宏。真要用时拆开写，例如 `'$' + '1'`。
 4. **正文按空行分段渲染成 `<p>`**。不要对整块源码用 `white-space: pre-line`，否则 HTML 源码里的换行和缩进都会显示成空行。
 5. **`[hidden] { display:none !important; }`**。作者 CSS 里的 `display:flex` 会覆盖 `hidden` 属性。
-6. **高度规则**（见 `rendering.md` 第 9 节）：
+6. **高度规则**（见 `card-ui/rendering#9. iframe 高度循环依赖（JSR、小白X 通用）`）：
    - 不用 `vh`；不给 `html`、`body` 设 `height:100%`；根布局不用 `position:fixed`；
    - 画面、聊天区用固定像素或 `aspect-ratio`；
    - 其余高度由内容决定。

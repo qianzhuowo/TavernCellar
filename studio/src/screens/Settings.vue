@@ -142,6 +142,19 @@ function openReleases() { window.open((upd.value && upd.value.page) || RELEASES,
 const REPO = 'https://github.com/qianzhuowo/TavernCellar';
 const RELEASES = REPO + '/releases';
 const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString() : '');
+
+// ---- AI 工具（MCP）: how an AI client starts `cellar mcp` with this program (docs/mcp.md §3) ----
+const mcpRows = computed(() => {
+  const m = app.settings && app.settings.mcp;
+  if (!m) return [];
+  const env = Object.entries(m.env || {}).map(([k, v]) => `${k}=${v}`);
+  return [
+    { label: '命令（command）', value: m.command },
+    { label: '参数（args，每行一个）', value: m.args.join('\n') },
+    ...(env.length ? [{ label: '环境变量（env）', value: env.join('\n') }] : []),
+  ];
+});
+const copyMcp = async (/** @type {string} */ text) => { await copyText(text); ui.toast('已复制', 'copy'); };
 </script>
 
 <template>
@@ -328,6 +341,15 @@ const fmtDate = (/** @type {string} */ d) => (d ? new Date(d).toLocaleDateString
             <option v-for="n in KEEP_DAYS" :key="n" :value="n">{{ n }} 天</option>
           </select>
         </div>
+      </div>
+    </section>
+
+    <section id="set-ai" class="set-sec card">
+      <h3><Icon name="code" />AI 工具（MCP）</h3>
+      <p class="faint lan-note">让 VS Code 里的 AI（LimCode、Claude Code、Copilot 等）查阅写卡指南、读工作区里的卡与世界书。在 AI 客户端的 MCP 设置里新建一个 stdio 服务，名称填 <code>cellar</code>，再把下面三项填进去。用的时候需要开着 Cellar Studio。</p>
+      <div v-for="row in mcpRows" :key="row.label" class="set-row">
+        <div class="set-label"><div>{{ row.label }}</div><div class="faint mono" style="word-break: break-all">{{ row.value }}</div></div>
+        <div class="set-ctl"><button class="btn sm" @click="copyMcp(row.value)"><Icon name="copy" size="sm" />复制</button></div>
       </div>
     </section>
 

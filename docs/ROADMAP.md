@@ -165,7 +165,7 @@ VS Code / 记事本 / Cellar Studio / AI（MCP）
 - VS Code 扩展（§8，在 MCP 之后）。
 - 打包发布（伴侣程序的独立可执行文件或安装包）、插件与伴侣程序分开发布。
 
-### 阶段 7：界面预览与调试 ⬜（设计见 `docs/ui-preview.md`，渲染事实见 `.agents/skills/card-ui/`）
+### 阶段 7：界面预览与调试 ⬜（设计见 `docs/ui-preview.md`，渲染事实见 `companion/knowledge/card-ui/`）
 
 - 7.1 正则语义与酒馆对齐（「试一试」分「写入存档 / 显示 / 发给 AI」三栏）；Studio 内的离线近似预览（档 1：正则 → showdown → DOMPurify 与 style 作用域 → 沙箱 iframe，按所选渲染器模拟高度算法，收集报错，标出高度持续增长）；调试端口开关 `CELLAR_DEBUG_PORT`。
 - 7.2 离线高保真预览（档 2）✅：伴侣程序在另一个 127.0.0.1 端口只读托管本机 ST 1.15 / 1.19 的前端与已装扩展，数据换成工作区的卡；保存类接口写进临时会话目录，关闭即删，其余接口返回 501 并记入预览日志；Electron 独立窗口为主，另有「在浏览器中打开」。
